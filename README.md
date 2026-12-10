@@ -1,5 +1,7 @@
 # Arctis Asset Issuer
 
+[![CI](https://github.com/pawansatoshi/arctis-asset-issuer/actions/workflows/ci.yml/badge.svg)](https://github.com/pawansatoshi/arctis-asset-issuer/actions/workflows/ci.yml)
+
 An independent, mobile-first testnet demo for launching a token on Arc Testnet and moving it across networks with Circle CCTP. Built with [Arc Studio](https://studio.arc.io).
 
 > **Not an official Circle product.** Arctis is a modified fork of the Apache-2.0 sample [circlefin/arc-asset-issuer](https://github.com/circlefin/arc-asset-issuer) (see [NOTICE](NOTICE) and [LICENSE](LICENSE)). It runs on test networks only. Tokens have no real value. Do not use mainnet or real funds.
@@ -11,7 +13,7 @@ Powered by Arc and Circle CCTP. Source: [pawansatoshi/arctis-asset-issuer](https
 - App: https://arctis-asset-issuer.vercel.app (Vercel Hobby, Next.js with server routes)
 - Source: https://github.com/pawansatoshi/arctis-asset-issuer
 - Backend: Supabase free tier. The 12 migrations are applied, Sign in with Ethereum is enabled, the `asset-images` bucket exists, and row level security is on for every table.
-- Deployed commit status: the CI badge on GitHub shows the latest run.
+- Deployments are uploaded with the Vercel CLI and are not yet connected to GitHub pushes. Connect the repository in the Vercel dashboard (Project, Settings, Git) to deploy on every push.
 
 It runs on Arc Testnet and Ethereum Sepolia only. Do not send real funds.
 
