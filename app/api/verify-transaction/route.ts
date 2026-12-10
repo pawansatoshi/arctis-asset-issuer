@@ -18,15 +18,32 @@
 
 // Looks a transaction hash up onchain, on behalf of the signed-in wallet, and only then writes the
 // row that lets the database record it. The service key stays here, on the server.
+//
+// A wallet's own transactions (setup on Arc, mints, burns) are checked for sender and target. A
+// delivery is matched to the transaction that sent its message: Circle's attestation service gives
+// the CCTP nonce of that origin, and the delivery must have logged that nonce. Requests are
+// rate limited per client address and per wallet, with counters kept in Postgres.
 
-import { createClient } from "@supabase/supabase-js";
-import { createPublicClient, getAddress, http, isAddress, type Address } from "viem";
-import { ARC_TESTNET, CHAINS, type ChainId } from "@/lib/chains";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createPublicClient, getAddress, http, isAddress, type Address, type Hash } from "viem";
+import { messageDestinationDomain, messageSourceDomain } from "@/lib/cctp/encoding";
+import { createIris } from "@/lib/cctp/iris";
+import { ARC_TESTNET, CHAINS, type Chain } from "@/lib/chains";
 import {
+  clientAddress,
+  IP_LIMIT_PER_WINDOW,
+  WALLET_LIMIT_PER_WINDOW,
+  WINDOW_SECONDS,
+  withinLimit,
+} from "@/lib/rate-limit";
+import {
+  checkDelivery,
   checkTransaction,
+  isDeliveryKind,
   isTransactionHash,
   isVerifyKind,
   type ObservedTransaction,
+  type Verdict,
 } from "@/lib/verify";
 
 export const dynamic = "force-dynamic";
@@ -36,9 +53,18 @@ const WALLET_IDENTITY_PREFIX = "web3:ethereum:";
 const LOOKUP_ATTEMPTS = 6;
 const LOOKUP_DELAY_MS = 1_500;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const POSTGRES_UNIQUE_VIOLATION = "23505";
 
-function json(body: Record<string, unknown>, status: number) {
-  return Response.json(body, { status, headers: { "Cache-Control": "no-store" } });
+type Failure = Response;
+
+function json(body: Record<string, unknown>, status: number, headers: Record<string, string> = {}) {
+  return Response.json(body, { status, headers: { "Cache-Control": "no-store", ...headers } });
+}
+
+function tooMany() {
+  return json({ error: "Too many requests. Wait a minute and try again." }, 429, {
+    "Retry-After": String(WINDOW_SECONDS),
+  });
 }
 
 function serverClient() {
@@ -50,26 +76,169 @@ function serverClient() {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+function chainClient(chain: Chain) {
+  return createPublicClient({ chain: chain.network, transport: http(chain.network.rpcUrls.default.http[0]) });
+}
+
+// Reads the transaction and its receipt, waiting briefly for a just-sent one to reach the node.
+async function observe(chain: Chain, hash: Hash): Promise<ObservedTransaction | null> {
+  const client = chainClient(chain);
+  for (let attempt = 0; attempt < LOOKUP_ATTEMPTS; attempt += 1) {
+    try {
+      const transaction = await client.getTransaction({ hash });
+      const receipt = await client.getTransactionReceipt({ hash }).catch(() => null);
+      return {
+        chainId: transaction.chainId,
+        from: transaction.from,
+        to: transaction.to,
+        input: transaction.input,
+        receipt: receipt && {
+          status: receipt.status,
+          logs: receipt.logs.map((log) => ({ address: log.address, topics: log.topics })),
+        },
+      };
+    } catch {
+      await sleep(LOOKUP_DELAY_MS);
+    }
+  }
+  return null;
+}
+
+async function nodeServes(chain: Chain) {
+  try {
+    return (await chainClient(chain).getChainId()) === chain.network.id;
+  } catch {
+    return false;
+  }
+}
+
+async function authenticate(supabase: SupabaseClient, request: Request): Promise<Address | Failure> {
+  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
+  if (!token) return json({ error: "Sign in first." }, 401);
+  const { data, error } = await supabase.auth.getUser(token);
+  if (error || !data.user) return json({ error: "Your session is not valid." }, 401);
+  const identity = data.user.identities?.find((entry) => entry.id.startsWith(WALLET_IDENTITY_PREFIX));
+  const wallet = identity?.id.slice(WALLET_IDENTITY_PREFIX.length);
+  if (!wallet || !isAddress(wallet)) return json({ error: "Sign in with a wallet." }, 401);
+  return getAddress(wallet);
+}
+
+type Recorded = {
+  chain: Chain;
+  hash: Hash;
+  wallet: Address;
+  kind: string;
+  origin?: { chain: Chain; hash: Hash; nonce: string };
+};
+
+async function record(supabase: SupabaseClient, entry: Recorded) {
+  const { error } = await supabase.from("verified_transactions").upsert(
+    {
+      chain: entry.chain.id,
+      transaction_hash: entry.hash.toLowerCase(),
+      wallet: entry.wallet.toLowerCase(),
+      kind: entry.kind,
+      origin_chain: entry.origin?.chain.id ?? null,
+      origin_transaction_hash: entry.origin?.hash.toLowerCase() ?? null,
+      message_nonce: entry.origin?.nonce.toLowerCase() ?? null,
+    },
+    { onConflict: "chain,transaction_hash", ignoreDuplicates: true },
+  );
+  if (!error) return null;
+  // Another hash already carries this message or origin: a replay, or a second delivery.
+  if (error.code === POSTGRES_UNIQUE_VIOLATION) {
+    return json({ error: "That message or transaction was already delivered and recorded." }, 409);
+  }
+  return json({ error: "The check passed but could not be saved." }, 500);
+}
+
+function refuse(verdict: Verdict) {
+  return verdict.ok ? null : json({ error: verdict.reason }, 403);
+}
+
 export async function POST(request: Request) {
   const supabase = serverClient();
   if (!supabase) return json({ error: "The server is missing its Supabase settings." }, 500);
 
-  const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
-  if (!token) return json({ error: "Sign in first." }, 401);
-  const { data: auth, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !auth.user) return json({ error: "Your session is not valid." }, 401);
-  const identity = auth.user.identities?.find((entry) => entry.id.startsWith(WALLET_IDENTITY_PREFIX));
-  const walletText = identity?.id.slice(WALLET_IDENTITY_PREFIX.length);
-  if (!walletText || !isAddress(walletText)) return json({ error: "Sign in with a wallet." }, 401);
-  const wallet = getAddress(walletText);
+  // Anonymous floods are cut before anything else is read.
+  if (!(await withinLimit(supabase, `ip:${clientAddress(request.headers)}`, IP_LIMIT_PER_WINDOW))) return tooMany();
+
+  const wallet = await authenticate(supabase, request);
+  if (typeof wallet !== "string") return wallet;
+  if (!(await withinLimit(supabase, `wallet:${wallet.toLowerCase()}`, WALLET_LIMIT_PER_WINDOW))) return tooMany();
 
   const body: unknown = await request.json().catch(() => null);
   if (typeof body !== "object" || body === null) return json({ error: "Send a JSON body." }, 400);
-  const { chainId, hash, kind, assetId } = body as Record<string, unknown>;
+  const { chainId, hash, kind, assetId, originChainId, originHash } = body as Record<string, unknown>;
   const chain = CHAINS.find((candidate) => candidate.id === chainId);
   if (!chain) return json({ error: "Unknown chain." }, 400);
   if (!isTransactionHash(hash)) return json({ error: "Not a transaction hash." }, 400);
   if (!isVerifyKind(kind)) return json({ error: "Unknown kind." }, 400);
+  if (!(await nodeServes(chain))) return json({ error: "The chain's RPC did not answer, or serves another chain." }, 502);
+
+  if (isDeliveryKind(kind)) {
+    const originChain = CHAINS.find((candidate) => candidate.id === originChainId);
+    if (!originChain || originChain.id === chain.id) return json({ error: "Name the origin chain." }, 400);
+    if (!isTransactionHash(originHash)) return json({ error: "Send the origin transaction hash." }, 400);
+    // A remote deployment is always sent from Arc.
+    if (kind === "setup-delivery" && originChain.id !== ARC_TESTNET.id) {
+      return json({ error: "A deployment is sent from Arc." }, 400);
+    }
+
+    // The origin must already be verified for this very wallet, as a burn or as a setup step.
+    const { data: origin, error: originError } = await supabase
+      .from("verified_transactions")
+      .select("kind")
+      .eq("chain", originChain.id)
+      .eq("transaction_hash", originHash.toLowerCase())
+      .eq("wallet", wallet.toLowerCase())
+      .in("kind", [kind === "delivery" ? "burn" : "setup"])
+      .maybeSingle();
+    if (originError) return json({ error: "The origin could not be read." }, 502);
+    if (!origin) return json({ error: "Verify the originating transaction first." }, 403);
+
+    // Circle's attestation service says which message the origin sent, and so which nonce the
+    // delivery has to carry.
+    let found;
+    try {
+      found = await createIris().findMessage({ source: originChain, destination: chain }, originHash);
+    } catch {
+      return json({ error: "Circle's attestation service did not answer." }, 502);
+    }
+    if (found.state !== "attested") return json({ error: "Circle has not attested the message yet." }, 409);
+    const message = {
+      nonce: found.nonce,
+      sourceDomain: messageSourceDomain(found.message),
+      destinationDomain: messageDestinationDomain(found.message),
+    };
+
+    const observed = await observe(chain, hash);
+    if (!observed) return json({ error: "The transaction was not found on that chain." }, 404);
+    const failure = refuse(
+      checkDelivery(observed, {
+        expectedChainId: chain.network.id,
+        wallet,
+        originDomain: originChain.cctpDomain,
+        deliveryDomain: chain.cctpDomain,
+        message,
+      }),
+    );
+    if (failure) return failure;
+    const saveFailure = await record(supabase, {
+      chain,
+      hash,
+      wallet,
+      kind,
+      origin: { chain: originChain, hash: originHash, nonce: message.nonce },
+    });
+    if (saveFailure) return saveFailure;
+    return json({ verified: true, chainId: chain.id, hash, kind, nonce: message.nonce }, 200);
+  }
+
+  // The token deploy and the remote deploy are sent on Arc, and so are mints.
+  if ((kind === "setup" || kind === "mint") && chain.id !== ARC_TESTNET.id) {
+    return json({ error: "That transaction is sent on Arc." }, 400);
+  }
 
   let asset: { issuer: Address; arcToken: Address | null } | undefined;
   if (kind === "mint") {
@@ -85,56 +254,13 @@ export async function POST(request: Request) {
     asset = { issuer: getAddress(row.issuer), arcToken: arc?.token_address ? getAddress(arc.token_address) : null };
   }
 
-  const client = createPublicClient({ chain: chain.network, transport: http(chain.network.rpcUrls.default.http[0]) });
-  let nodeChainId: number;
-  try {
-    nodeChainId = await client.getChainId();
-  } catch {
-    return json({ error: "The chain's RPC did not answer." }, 502);
-  }
-  if (nodeChainId !== chain.network.id) {
-    return json({ error: "The RPC serves a different chain than the one named." }, 502);
-  }
-
-  // Look the transaction up, waiting briefly for a just-sent one to reach the node.
-  let observed: ObservedTransaction | null = null;
-  for (let attempt = 0; attempt < LOOKUP_ATTEMPTS && !observed; attempt += 1) {
-    try {
-      const transaction = await client.getTransaction({ hash });
-      const receipt = await client.getTransactionReceipt({ hash }).catch(() => null);
-      observed = {
-        chainId: transaction.chainId,
-        from: transaction.from,
-        to: transaction.to,
-        receipt: receipt && {
-          status: receipt.status,
-          logAddresses: receipt.logs.map((log) => log.address),
-        },
-      };
-    } catch {
-      await sleep(LOOKUP_DELAY_MS);
-    }
-  }
+  const observed = await observe(chain, hash);
   if (!observed) return json({ error: "The transaction was not found on that chain." }, 404);
-
-  const verdict = checkTransaction(observed, {
-    kind,
-    expectedChainId: chain.network.id,
-    isDestination: chain.id !== ARC_TESTNET.id,
-    wallet,
-    asset,
-  });
-  if (!verdict.ok) return json({ error: verdict.reason }, 403);
-
-  const { error: saveError } = await supabase.from("verified_transactions").upsert(
-    {
-      chain: chain.id satisfies ChainId,
-      transaction_hash: hash.toLowerCase(),
-      wallet: verdict.wallet?.toLowerCase() ?? null,
-      kind,
-    },
-    { onConflict: "chain,transaction_hash", ignoreDuplicates: true },
+  const failure = refuse(
+    checkTransaction(observed, { kind, expectedChainId: chain.network.id, wallet, asset }),
   );
-  if (saveError) return json({ error: "The check passed but could not be saved." }, 500);
+  if (failure) return failure;
+  const saveFailure = await record(supabase, { chain, hash, wallet, kind });
+  if (saveFailure) return saveFailure;
   return json({ verified: true, chainId: chain.id, hash, kind }, 200);
 }

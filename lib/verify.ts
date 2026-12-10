@@ -19,66 +19,64 @@
 // The rules the server applies to a transaction hash before the database may record it. Pure, so
 // the route handler only fetches the transaction and this decides.
 
-import { isAddressEqual, isHex, size, type Address, type Hash } from "viem";
+import { decodeFunctionData, isAddressEqual, isHex, size, type Address, type Hash, type Hex } from "viem";
+import { MESSAGE_RECEIVED_TOPIC, messageTransmitterAbi } from "./cctp/abis";
+import { messageNonce } from "./cctp/encoding";
 import { CROSS_CHAIN_TOKEN_SERVICE, MESSAGE_TRANSMITTER } from "./cctp/config";
 
-export const VERIFY_KINDS = ["setup", "mint", "burn", "delivery"] as const;
+// "setup" is a transaction the wallet sends: the token deploy on Arc, or the remote deploy sent
+// from Arc. "setup-delivery" and "delivery" land on the other network and are matched to the
+// transaction that sent their message.
+export const VERIFY_KINDS = ["setup", "setup-delivery", "mint", "burn", "delivery"] as const;
 export type VerifyKind = (typeof VERIFY_KINDS)[number];
+export type DeliveryKind = Extract<VerifyKind, "setup-delivery" | "delivery">;
 
 export function isVerifyKind(value: unknown): value is VerifyKind {
   return typeof value === "string" && (VERIFY_KINDS as readonly string[]).includes(value);
+}
+
+export function isDeliveryKind(kind: VerifyKind): kind is DeliveryKind {
+  return kind === "setup-delivery" || kind === "delivery";
 }
 
 export function isTransactionHash(value: unknown): value is Hash {
   return typeof value === "string" && isHex(value, { strict: true }) && size(value) === 32;
 }
 
+export type ObservedLog = { address: Address; topics: readonly Hex[] };
+
 // What the node reported about the transaction, reduced to what the rules read.
 export type ObservedTransaction = {
   chainId: number | undefined;
   from: Address;
   to: Address | null;
+  // The calldata, which shows what a still-pending transaction was sent to do.
+  input: Hex;
   // Null while the transaction is still pending.
-  receipt: { status: "success" | "reverted"; logAddresses: Address[] } | null;
+  receipt: { status: "success" | "reverted"; logs: ObservedLog[] } | null;
 };
 
 export type VerifyContext = {
-  kind: VerifyKind;
+  kind: Exclude<VerifyKind, DeliveryKind>;
   // The chain the caller named, by its EVM chain ID.
   expectedChainId: number;
-  // True on any network but Arc. A remote deployment there is delivered by Circle's forwarder,
-  // so a setup step's hash may be a delivery the wallet did not send.
-  isDestination: boolean;
   // The signed-in wallet, as Supabase knows it. Never taken from the request body.
   wallet: Address;
   // For a mint: the asset's token on Arc, and the asset's issuer, both read from the database.
   asset?: { issuer: Address; arcToken: Address | null };
 };
 
-export type Verdict = { ok: true; wallet: Address | null } | { ok: false; reason: string };
+export type Verdict = { ok: true } | { ok: false; reason: string };
 
 const reject = (reason: string): Verdict => ({ ok: false, reason });
 
+// A transaction the wallet sent: a setup step on Arc, a mint, or a burn.
 export function checkTransaction(observed: ObservedTransaction, context: VerifyContext): Verdict {
   if (observed.chainId !== undefined && observed.chainId !== context.expectedChainId) {
     return reject("The transaction belongs to a different chain.");
   }
   // A reverted setup step or mint is still a real transaction the app records as reverted, so only
   // a delivery has to have succeeded.
-
-  // A delivery may come from Circle's forwarder, so the sender is not checked. It must have
-  // landed and touched CCTP's message transmitter.
-  const asDelivery = (): Verdict => {
-    if (!observed.receipt) return reject("The delivery has not landed yet.");
-    if (observed.receipt.status !== "success") return reject("The delivery reverted.");
-    const touched = observed.receipt.logAddresses.some((address) => isAddressEqual(address, MESSAGE_TRANSMITTER));
-    return touched ? { ok: true, wallet: null } : reject("The transaction is not a CCTP delivery.");
-  };
-  if (context.kind === "delivery") return asDelivery();
-  if (context.kind === "setup" && context.isDestination && !isAddressEqual(observed.from, context.wallet)) {
-    return asDelivery();
-  }
-
   if (!isAddressEqual(observed.from, context.wallet)) {
     return reject("The signed-in wallet did not send this transaction.");
   }
@@ -89,17 +87,75 @@ export function checkTransaction(observed: ObservedTransaction, context: VerifyC
     if (!asset?.arcToken) return reject("The asset has no token on Arc yet.");
     if (!isAddressEqual(asset.issuer, context.wallet)) return reject("Only the issuer can record a mint.");
     return isAddressEqual(observed.to, asset.arcToken)
-      ? { ok: true, wallet: context.wallet }
+      ? { ok: true }
       : reject("The transaction did not call the asset's token.");
   }
 
-  // Setup steps go to the CCTP service, or to the message transmitter when the wallet delivers a
-  // remote deployment itself. A burn is a crossChainTransfer on the service.
-  const allowed: Address[] =
-    context.kind === "burn"
-      ? [CROSS_CHAIN_TOKEN_SERVICE]
-      : [CROSS_CHAIN_TOKEN_SERVICE, MESSAGE_TRANSMITTER];
-  return allowed.some((address) => isAddressEqual(observed.to as Address, address))
-    ? { ok: true, wallet: context.wallet }
-    : reject("The transaction did not call a CCTP contract.");
+  // Setup steps and burns both go to the CCTP service: deployCrossChainToken,
+  // deployRemoteCrossChainToken and crossChainTransfer.
+  return isAddressEqual(observed.to, CROSS_CHAIN_TOKEN_SERVICE)
+    ? { ok: true }
+    : reject("The transaction did not call the CCTP service.");
+}
+
+// What the origin message says, read from Circle's attestation service, not from the caller.
+export type OriginMessage = {
+  nonce: Hex;
+  sourceDomain: number;
+  destinationDomain: number;
+};
+
+export type DeliveryContext = {
+  expectedChainId: number;
+  // The signed-in wallet. Only a delivery it sent itself can be accepted before it succeeds.
+  wallet: Address;
+  // The CCTP domains of the origin chain and the chain the delivery landed on.
+  originDomain: number;
+  deliveryDomain: number;
+  message: OriginMessage;
+};
+
+// The nonce of the message a receiveMessage call carries, or null when the calldata is anything else.
+function deliveredNonce(input: Hex): Hex | null {
+  try {
+    const call = decodeFunctionData({ abi: messageTransmitterAbi, data: input });
+    if (call.functionName !== "receiveMessage") return null;
+    return messageNonce(call.args[0]);
+  } catch {
+    return null;
+  }
+}
+
+// A delivery counts when CCTP's message transmitter logged the nonce of the origin's own message,
+// so a delivery of some other message fails whoever sent it. The wallet's own receiveMessage may
+// still be pending, or may have reverted for a reason the app reports and retries, so it is also
+// accepted when its calldata carries that nonce. Nobody else's unfinished transaction is.
+export function checkDelivery(observed: ObservedTransaction, context: DeliveryContext): Verdict {
+  if (observed.chainId !== undefined && observed.chainId !== context.expectedChainId) {
+    return reject("The delivery belongs to a different chain.");
+  }
+  const { message } = context;
+  if (message.sourceDomain !== context.originDomain) return reject("The message came from a different network.");
+  if (message.destinationDomain !== context.deliveryDomain) {
+    return reject("The message was not addressed to this network.");
+  }
+  const nonce = message.nonce.toLowerCase();
+  if (observed.receipt?.status === "success") {
+    const received = observed.receipt.logs.some(
+      (log) =>
+        isAddressEqual(log.address, MESSAGE_TRANSMITTER) &&
+        log.topics[0]?.toLowerCase() === MESSAGE_RECEIVED_TOPIC.toLowerCase() &&
+        log.topics[2]?.toLowerCase() === nonce,
+    );
+    return received ? { ok: true } : reject("The transaction did not deliver this message.");
+  }
+  const ownCall =
+    observed.to !== null &&
+    isAddressEqual(observed.to, MESSAGE_TRANSMITTER) &&
+    isAddressEqual(observed.from, context.wallet) &&
+    deliveredNonce(observed.input)?.toLowerCase() === nonce;
+  if (ownCall) return { ok: true };
+  return reject(
+    observed.receipt ? "The delivery reverted." : "The delivery has not landed, and is not this wallet's own.",
+  );
 }

@@ -41,10 +41,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
-  ACTIVITY_KIND_LABELS,
   isSetupActivity,
-  MINT_STATE_LABELS,
-  TRANSFER_STATE_LABELS,
   type Activity,
   type IssuerMintActivity,
   type TransferActivity,
@@ -55,6 +52,8 @@ import { formatAssetAmount, formatDate, shortenHex } from "@/lib/format";
 import { AssetAvatar } from "../asset-avatar";
 import { setupKey, useActivity, useAssetStore } from "../asset-store";
 import { ExplorerLink } from "../explorer-link";
+import { useI18n } from "../i18n";
+import { activityKindLabel, fill, mintStateLabel, splitAt, transferStateLabel } from "../i18n-labels";
 import { LoadingSkeleton } from "../loading-skeleton";
 import { assetPath } from "../nav-items";
 import { PageHeader } from "../page-header";
@@ -65,17 +64,18 @@ import { WalletRequired } from "../wallet-required";
 
 export function ActivityTable() {
   const { address } = useWallet();
+  const { t } = useI18n();
 
   return (
     <>
       <PageHeader
-        title="Activity"
-        description="Launches, mints and transfers, with their progress. All on testnet."
+        title={t("nav.activity")}
+        description={t("activity.description")}
       />
       {address ? (
         <WalletActivity wallet={address} />
       ) : (
-        <WalletRequired description="Activity is the history of this wallet and its assets." />
+        <WalletRequired description={t("activity.walletRequired")} />
       )}
     </>
   );
@@ -83,6 +83,7 @@ export function ActivityTable() {
 
 function WalletActivity({ wallet }: { wallet: Address }) {
   const { data } = useActivity(wallet);
+  const { t } = useI18n();
   // Once per load, not once per row.
   const transfersByAsset = useMemo(() => data && groupTransfers(data.activity, data.assets), [data]);
   if (!data || !transfersByAsset) return <LoadingSkeleton />;
@@ -94,10 +95,8 @@ function WalletActivity({ wallet }: { wallet: Address }) {
           <EmptyMedia variant="icon">
             <ActivityIcon />
           </EmptyMedia>
-          <EmptyTitle>No activity yet</EmptyTitle>
-          <EmptyDescription>
-            Launches, mints and transfers for this wallet will show up here.
-          </EmptyDescription>
+          <EmptyTitle>{t("activity.emptyTitle")}</EmptyTitle>
+          <EmptyDescription>{t("activity.emptyBody")}</EmptyDescription>
         </EmptyHeader>
       </Empty>
     );
@@ -109,11 +108,11 @@ function WalletActivity({ wallet }: { wallet: Address }) {
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Activity</TableHead>
-              <TableHead>Asset</TableHead>
-              <TableHead>Details</TableHead>
-              <TableHead>Status</TableHead>
-              <TableHead>Transaction</TableHead>
+              <TableHead>{t("nav.activity")}</TableHead>
+              <TableHead>{t("common.asset")}</TableHead>
+              <TableHead>{t("common.details")}</TableHead>
+              <TableHead>{t("common.status")}</TableHead>
+              <TableHead>{t("common.transaction")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -142,11 +141,12 @@ function groupTransfers(activity: Activity[], assets: ListedAsset[]) {
 type ActivityRowProps = { entry: Activity; asset: ListedAsset; transfers: TransferActivity[] };
 
 function ActivityRow({ entry, asset, transfers }: ActivityRowProps) {
+  const { t } = useI18n();
   return (
     <TableRow>
       <TableCell>
         <div className="flex flex-col">
-          {ACTIVITY_KIND_LABELS[entry.kind]}
+          {activityKindLabel(t, entry.kind)}
           <span className="text-xs text-muted-foreground">{formatDate(entry.createdAt)}</span>
         </div>
       </TableCell>
@@ -167,6 +167,7 @@ function ActivityRow({ entry, asset, transfers }: ActivityRowProps) {
 // Details, status and transaction, which differ by kind.
 function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
   const { runningSetups } = useAssetStore();
+  const { t } = useI18n();
 
   if (isSetupActivity(entry)) {
     const chain = findChain(entry.chainId);
@@ -175,19 +176,23 @@ function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
     return (
       <>
         <TableCell>
-          {transactions.length} of {setupStepsOn(chain).length} setup transactions on {chain.name}
+          {fill(t("activity.setupCount"), {
+            done: transactions.length,
+            total: setupStepsOn(chain).length,
+            chain: chain.name,
+          })}
         </TableCell>
         <TableCell>
           {isChainEnabled(asset, chain.id) ? (
-            <Badge variant="success">Complete</Badge>
+            <Badge variant="success">{t("common.complete")}</Badge>
           ) : runningSetups.includes(setupKey(asset.id, chain.id)) ? (
-            <Badge variant="outline">Setting up</Badge>
+            <Badge variant="outline">{t("common.settingUp")}</Badge>
           ) : (
             <Link
               href={assetPath(asset.id)}
               className={buttonVariants({ variant: "outline", size: "sm" })}
             >
-              Resume setup
+              {t("common.resumeSetup")}
             </Link>
           )}
         </TableCell>
@@ -198,7 +203,7 @@ function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
               value={deployment}
             />
           ) : (
-            <span className="text-muted-foreground">Not yet</span>
+            <span className="text-muted-foreground">{t("common.notYet")}</span>
           )}
         </TableCell>
       </>
@@ -206,11 +211,16 @@ function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
   }
 
   if (entry.kind === "issuer-mint") {
+    const [mintBefore, mintAfter] = splitAt(
+      fill(t("activity.mintTo"), { amount: formatAssetAmount(entry.amount, asset) }),
+      "recipient",
+    );
     return (
       <>
         <TableCell>
-          {formatAssetAmount(entry.amount, asset)} to{" "}
+          {mintBefore}
           <span className="font-mono">{shortenHex(entry.recipient)}</span>
+          {mintAfter}
         </TableCell>
         <TableCell>
           <MintStatus mint={entry} asset={asset} />
@@ -232,7 +242,10 @@ function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
         <div className="flex flex-col">
           {formatAssetAmount(entry.amount, asset)}
           <span className="text-xs text-muted-foreground">
-            {source.name} to {findChain(entry.destinationChainId).name}
+            {fill(t("activity.chainToChain"), {
+              source: source.name,
+              destination: findChain(entry.destinationChainId).name,
+            })}
           </span>
         </div>
       </TableCell>
@@ -246,7 +259,7 @@ function ActivityCells({ entry, asset, transfers }: ActivityRowProps) {
             value={entry.sourceTransactionHash}
           />
         ) : (
-          <span className="text-muted-foreground">Not yet</span>
+          <span className="text-muted-foreground">{t("common.notYet")}</span>
         )}
       </TableCell>
     </>
@@ -260,9 +273,10 @@ const MINT_BADGE_VARIANTS = {
 } as const;
 
 function MintStatus({ mint, asset }: { mint: IssuerMintActivity; asset: ListedAsset }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-col items-start gap-1">
-      <Badge variant={MINT_BADGE_VARIANTS[mint.state]}>{MINT_STATE_LABELS[mint.state]}</Badge>
+      <Badge variant={MINT_BADGE_VARIANTS[mint.state]}>{mintStateLabel(t, mint.state)}</Badge>
       {mint.state === "pending" && <FinishMint mint={mint} asset={asset} />}
     </div>
   );
@@ -273,6 +287,7 @@ function MintStatus({ mint, asset }: { mint: IssuerMintActivity; asset: ListedAs
 function FinishMint({ mint, asset }: { mint: IssuerMintActivity; asset: ListedAsset }) {
   const { finishMint, runningMints, failures } = useAssetStore();
   const { address } = useWallet();
+  const { t } = useI18n();
   const isIssuer = address !== null && isAddressEqual(address, asset.issuer);
   // Checked once on its own. After a failure, only the button checks again.
   const checked = useRef(false);
@@ -288,7 +303,7 @@ function FinishMint({ mint, asset }: { mint: IssuerMintActivity; asset: ListedAs
     <>
       <Button size="sm" variant="outline" onClick={() => finishMint(mint)}>
         <Refresh data-icon="inline-start" />
-        Check again
+        {t("common.checkAgain")}
       </Button>
       <span className="max-w-64 text-xs whitespace-normal text-destructive">{failure}</span>
     </>
@@ -299,39 +314,39 @@ type TransferStatusProps = { asset: ListedAsset; transfer: TransferActivity; tra
 
 function TransferStatus({ asset, transfer, transfers }: TransferStatusProps) {
   const held = useHeldBurn(transfer, transfers);
+  const { t } = useI18n();
   const recordedBy = held.status === "held" ? held.recordedBy : null;
 
   return (
     <div className="flex flex-col items-start gap-1">
       {held.status === "unreadable" ? (
         <>
-          <Badge variant="destructive">Blocked</Badge>
+          <Badge variant="destructive">{t("activity.blocked")}</Badge>
           {/* Never resumed on a guess: a burn of this transfer's may be among the unreadable ones. */}
           <span className="max-w-64 text-xs whitespace-normal text-destructive">
-            This browser&apos;s unsaved burns can&apos;t be read, so this transfer won&apos;t resume and pay twice.
-            View progress to clear them.
+            {t("activity.blockedBody")}
           </span>
         </>
       ) : recordedBy ? (
         <>
-          <Badge variant="destructive">Burn recorded elsewhere</Badge>
+          <Badge variant="destructive">{t("activity.recordedElsewhere")}</Badge>
           {/* Never resumed: the burn went out once, on the transfer named here. */}
           <span className="max-w-64 text-xs whitespace-normal text-muted-foreground">
             {recordedBy.bySender
-              ? `Its burn is saved on your transfer from ${formatDate(recordedBy.transfer.createdAt)}. Follow that one.`
-              : "Another wallet's transfer recorded its burn. It won't be sent again. View progress for what to do."}
+              ? fill(t("activity.recordedOwn"), { date: formatDate(recordedBy.transfer.createdAt) })
+              : t("activity.recordedOther")}
           </span>
         </>
       ) : transfer.state === "delivery-failed" ? (
         <>
-          <Badge variant="destructive">{TRANSFER_STATE_LABELS[transfer.state]}</Badge>
+          <Badge variant="destructive">{transferStateLabel(t, transfer.state)}</Badge>
           <RetryDeliveryButton transfer={transfer} />
         </>
       ) : transfer.state === "burn-failed" ? (
-        <Badge variant="destructive">{TRANSFER_STATE_LABELS[transfer.state]}</Badge>
+        <Badge variant="destructive">{transferStateLabel(t, transfer.state)}</Badge>
       ) : (
         <Badge variant={transfer.state === "complete" ? "success" : "outline"}>
-          {TRANSFER_STATE_LABELS[transfer.state]}
+          {transferStateLabel(t, transfer.state)}
         </Badge>
       )}
       <ViewTransferProgress asset={asset} transfer={transfer} transfers={transfers} />
@@ -340,12 +355,13 @@ function TransferStatus({ asset, transfer, transfers }: TransferStatusProps) {
 }
 
 function ViewTransferProgress({ asset, transfer, transfers }: TransferStatusProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
   return (
     <>
       <Button variant="link" size="xs" className="px-0" onClick={() => setOpen(true)}>
-        View progress
+        {t("activity.viewProgress")}
       </Button>
       <TransferProgressDialog
         asset={asset}

@@ -51,13 +51,12 @@ import {
 import { Spinner } from "@/components/ui/spinner";
 import type { TransferActivity } from "@/lib/activity";
 import { balanceOn, type Asset, type ListedAsset } from "@/lib/assets";
-import { holderRoutes, routeLabel } from "@/lib/cctp/routes";
+import { holderRoutes } from "@/lib/cctp/routes";
 import { findChain, type ChainId } from "@/lib/chains";
 import {
   describeError,
   formatAssetAmount,
   formatTokenAmount,
-  INVALID_RECIPIENT_MESSAGE,
   parseAmount,
   parseRecipient,
   shortenHex,
@@ -67,6 +66,8 @@ import { useAssetStore, type TransferQuote, type TransferRequest } from "./asset
 import { CopyButton } from "./copy-button";
 import { DetailList, DetailRow } from "./details";
 import { ErrorAlert } from "./error-alert";
+import { useI18n } from "./i18n";
+import { fill, routeLabel, type Translate } from "./i18n-labels";
 import { LoadingSkeleton } from "./loading-skeleton";
 import {
   BurnRecordedAlert,
@@ -147,6 +148,7 @@ type TransferStepsProps = {
 
 function TransferSteps({ asset, step, onStepChange }: TransferStepsProps) {
   const { address } = useWallet();
+  const { t } = useI18n();
   if (step.name === "progress") {
     return <StartedTransfer assetId={asset.id} transferId={step.transferId} />;
   }
@@ -154,10 +156,10 @@ function TransferSteps({ asset, step, onStepChange }: TransferStepsProps) {
     return (
       <>
         <DialogHeader>
-          <DialogTitle>Transfer across chains</DialogTitle>
+          <DialogTitle>{t("common.transferAcross")}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          <WalletRequired description="Transfers move tokens this wallet holds." />
+          <WalletRequired description={t("transfer.walletRequired")} />
         </DialogBody>
       </>
     );
@@ -199,6 +201,7 @@ function routeKey(source: ChainId, destination: ChainId) {
 }
 
 function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormProps) {
+  const { t } = useI18n();
   // Tokens move from Arc to an enabled network, or back from one the holder holds on. The dialog
   // only opens when there's a route.
   const routes = holderRoutes(asset, holder);
@@ -226,9 +229,9 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Transfer across chains</DialogTitle>
+        <DialogTitle>{t("common.transferAcross")}</DialogTitle>
         <DialogDescription>
-          Burns {asset.symbol} on one chain and mints the same amount on the other.
+          {fill(t("transfer.formDesc"), { symbol: asset.symbol })}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -252,14 +255,14 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
         >
           <FieldGroup>
             <Field data-invalid={showErrors && !route}>
-              <FieldLabel htmlFor="destination">To</FieldLabel>
+              <FieldLabel htmlFor="destination">{t("transfer.to")}</FieldLabel>
               <Select
                 value={route ? routeKey(route.source.id, route.destination.id) : null}
                 onValueChange={(value) => setChosenKey(value ?? undefined)}
               >
                 <SelectTrigger id="destination" className="w-full" aria-invalid={showErrors && !route}>
                   <SelectValue>
-                    {() => (route ? routeLabel(route) : "Choose a network")}
+                    {() => (route ? routeLabel(t, route) : t("transfer.chooseNetwork"))}
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent alignItemWithTrigger={false}>
@@ -268,15 +271,15 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
                       key={routeKey(option.source.id, option.destination.id)}
                       value={routeKey(option.source.id, option.destination.id)}
                     >
-                      {routeLabel(option)}
+                      {routeLabel(t, option)}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {showErrors && !route && <FieldError>Choose where to send.</FieldError>}
+              {showErrors && !route && <FieldError>{t("transfer.chooseWhere")}</FieldError>}
             </Field>
             <Field data-invalid={showErrors && recipient === null}>
-              <FieldLabel htmlFor="recipient">Recipient wallet</FieldLabel>
+              <FieldLabel htmlFor="recipient">{t("common.recipientWallet")}</FieldLabel>
               <Input
                 id="recipient"
                 className="font-mono"
@@ -286,11 +289,11 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
                 onChange={(event) => setRecipientText(event.target.value.trim())}
               />
               {showErrors && recipient === null && (
-                <FieldError>{INVALID_RECIPIENT_MESSAGE}</FieldError>
+                <FieldError>{t("common.invalidRecipient")}</FieldError>
               )}
             </Field>
             <Field data-invalid={showErrors && route !== undefined && !amountValid}>
-              <FieldLabel htmlFor="amount">Amount</FieldLabel>
+              <FieldLabel htmlFor="amount">{t("common.amount")}</FieldLabel>
               <Input
                 id="amount"
                 inputMode="decimal"
@@ -301,14 +304,17 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
               />
               {route && available !== null && (
                 <FieldDescription>
-                  Available on {route.source.name}: {formatAssetAmount(available, asset)}
+                  {fill(t("transfer.available"), {
+                    chain: route.source.name,
+                    amount: formatAssetAmount(available, asset),
+                  })}
                 </FieldDescription>
               )}
               {showErrors && route && !amountValid && (
                 <FieldError>
                   {amount === null
-                    ? `Enter an amount above zero, with up to ${asset.decimals} decimals.`
-                    : "That's more than you hold here."}
+                    ? fill(t("common.amountError"), { decimals: asset.decimals })
+                    : t("transfer.tooMuch")}
                 </FieldError>
               )}
             </Field>
@@ -317,7 +323,7 @@ function TransferForm({ asset, holder, initialRequest, onReview }: TransferFormP
       </DialogBody>
       <DialogFooter>
         <Button type="submit" form={TRANSFER_FORM_ID}>
-          Review
+          {t("common.review")}
         </Button>
       </DialogFooter>
     </>
@@ -338,11 +344,11 @@ function quoteStatus(quote: { isPending: boolean; isError: boolean }): QuoteStat
 }
 
 // What the sender can do about fees that couldn't be read. Nothing while the transfer runs.
-function quoteFailedHint(actions: ReviewActions, running: boolean) {
+function quoteFailedHint(actions: ReviewActions, running: boolean, t: Translate) {
   if (running) return null;
-  if (actions.edit) return "Ask again, or edit the transfer.";
-  if (actions.needsQuote) return "No burn was sent, so ask again before you retry.";
-  return "Retrying looks for this transfer's burn first.";
+  if (actions.edit) return t("transfer.hintAskOrEdit");
+  if (actions.needsQuote) return t("transfer.hintNoBurn");
+  return t("transfer.hintRetryLooks");
 }
 
 // The saved transfers decide what's safe to offer, so the review waits for them.
@@ -361,6 +367,7 @@ function LoadedTransferReview({
   transfers,
 }: TransferReviewProps & { transfers: TransferActivity[] }) {
   const { quoteTransfer, startTransfer, failures, runningTransfers } = useAssetStore();
+  const { t } = useI18n();
   // Read again whenever the review opens: Arc's quotes expire in about two minutes.
   const quote = useQuery({
     // By ID: a review never changes its request, and a bigint can't go in a query key.
@@ -402,40 +409,40 @@ function LoadedTransferReview({
     quote.data
       ? `~${formatTokenAmount(amount(quote.data), source.gasDecimals)} ${source.gasSymbol}`
       : quote.isPending
-        ? "Estimating…"
-        : "Couldn't estimate";
+        ? t("common.estimating")
+        : t("common.couldntEstimate");
   const delivery = quote.data
     ? quote.data.forwarded
-      ? "Automatic"
-      : `You'll confirm it on ${destination.name}`
+      ? t("transfer.automatic")
+      : fill(t("transfer.confirmOn"), { chain: destination.name })
     : quote.isPending
-      ? "Checking…"
-      : "Couldn't check";
+      ? t("transfer.checking")
+      : t("transfer.couldntCheck");
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Review</DialogTitle>
-        <DialogDescription>Check everything before you sign. All on testnet.</DialogDescription>
+        <DialogTitle>{t("common.reviewTitle")}</DialogTitle>
+        <DialogDescription>{t("transfer.reviewDesc")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <DetailList>
-          <DetailRow label="From">{source.name}</DetailRow>
-          <DetailRow label="To">{destination.name}</DetailRow>
-          <DetailRow label="Amount">{formatAssetAmount(request.amount, asset)}</DetailRow>
-          <DetailRow label="Recipient">
+          <DetailRow label={t("transfer.from")}>{source.name}</DetailRow>
+          <DetailRow label={t("transfer.to")}>{destination.name}</DetailRow>
+          <DetailRow label={t("common.amount")}>{formatAssetAmount(request.amount, asset)}</DetailRow>
+          <DetailRow label={t("common.recipient")}>
             <span className="inline-flex items-center gap-1">
               <span className="font-mono">{shortenHex(request.recipient)}</span>
-              <CopyButton value={request.recipient} label="Copy address" />
+              <CopyButton value={request.recipient} label={t("wallet.copy")} />
             </span>
           </DetailRow>
-          <DetailRow label="Estimated transaction fee">{estimate((fees) => fees.gas)}</DetailRow>
-          <DetailRow label="Estimated cross-chain fee">
+          <DetailRow label={t("common.estTxFee")}>{estimate((fees) => fees.gas)}</DetailRow>
+          <DetailRow label={t("common.estCrossChainFee")}>
             {estimate((fees) => fees.crossChainFee)}
           </DetailRow>
           {/* Both fees are paid in the source's gas token, so the full amount arrives. */}
-          <DetailRow label="Recipient gets">{formatAssetAmount(request.amount, asset)}</DetailRow>
-          <DetailRow label="Delivery">{delivery}</DetailRow>
+          <DetailRow label={t("transfer.recipientGets")}>{formatAssetAmount(request.amount, asset)}</DetailRow>
+          <DetailRow label={t("transfer.delivery")}>{delivery}</DetailRow>
         </DetailList>
         {/* The approve and the burn are signed from here, so their progress shows here too. The row
             is saved once the approve lands, just before the burn. */}
@@ -450,16 +457,16 @@ function LoadedTransferReview({
         {quote.error && !recordedBy && (
           <Alert variant="destructive">
             <WarningTriangle />
-            <AlertTitle>Couldn&apos;t check this transfer</AlertTitle>
+            <AlertTitle>{t("transfer.quoteFailedTitle")}</AlertTitle>
             <AlertDescription>
               {describeError(quote.error)}{" "}
-              {quoteFailedHint(actions, running)}
+              {quoteFailedHint(actions, running, t)}
             </AlertDescription>
             {actions.requote && (
               <AlertAction>
                 <Button size="sm" variant="outline" disabled={quote.isFetching} onClick={() => void quote.refetch()}>
                   {quote.isFetching ? <Spinner data-icon="inline-start" /> : <Refresh data-icon="inline-start" />}
-                  {quote.isFetching ? "Asking…" : "Ask again"}
+                  {quote.isFetching ? t("transfer.asking") : t("transfer.askAgain")}
                 </Button>
               </AlertAction>
             )}
@@ -471,12 +478,16 @@ function LoadedTransferReview({
         {actions.edit && (
           <Button variant="outline" onClick={onEdit}>
             <ArrowLeft data-icon="inline-start" />
-            Edit
+            {t("common.edit")}
           </Button>
         )}
         <Button disabled={!actions.canConfirm} onClick={() => starting.mutate()}>
           {running && <Spinner data-icon="inline-start" />}
-          {running ? "Transferring…" : actions.confirm === "sign" ? "Sign and transfer" : "Try this transfer again"}
+          {running
+            ? t("transfer.transferring")
+            : actions.confirm === "sign"
+              ? t("transfer.signAndTransfer")
+              : t("transfer.tryAgain")}
         </Button>
       </DialogFooter>
     </>
@@ -497,14 +508,17 @@ function StartedTransfer({ assetId, transferId }: StartedTransferProps) {
 type ProgressStepProps = { asset: ListedAsset; transfer: TransferActivity; transfers: TransferActivity[] };
 
 function ProgressStep({ asset, transfer, transfers }: ProgressStepProps) {
+  const { t } = useI18n();
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Transfer across chains</DialogTitle>
+        <DialogTitle>{t("common.transferAcross")}</DialogTitle>
         <DialogDescription>
-          {formatAssetAmount(transfer.amount, asset)} from{" "}
-          {findChain(transfer.sourceChainId).name} to{" "}
-          {findChain(transfer.destinationChainId).name}.
+          {fill(t("transfer.progressDesc"), {
+            amount: formatAssetAmount(transfer.amount, asset),
+            source: findChain(transfer.sourceChainId).name,
+            destination: findChain(transfer.destinationChainId).name,
+          })}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>

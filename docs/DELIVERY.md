@@ -24,8 +24,8 @@ Independent testnet demo, not an official Circle product. Based on circlefin/arc
 Round trip, Arc Testnet and Ethereum Sepolia (test passed: balances 850 on Arc and 150 on Sepolia, total supply 1000):
 
 - Launch on Arc: https://explorer.testnet.arc.io/tx/0x2002442d953c922f16f0a83a3b103e8572f3538e15e26a5ffa176773d2e2349c
-- Enable Sepolia, step 1: https://sepolia.etherscan.io/tx/0x11a5f396da0229c251c944c712efc091c76ecb8a4e651f9df06610b53c60c4bf
-- Enable Sepolia, step 2: https://sepolia.etherscan.io/tx/0xcf15f70729bc7999393a79a5b0569a41302baabe195dc6ca34606e90f7121608
+- Send the Sepolia deployment (sent on Arc): https://explorer.testnet.arc.io/tx/0x11a5f396da0229c251c944c712efc091c76ecb8a4e651f9df06610b53c60c4bf
+- Deployment delivered on Sepolia (by Circle's forwarder): https://sepolia.etherscan.io/tx/0xcf15f70729bc7999393a79a5b0569a41302baabe195dc6ca34606e90f7121608
 - Mint 1000 on Arc: https://explorer.testnet.arc.io/tx/0xf9948769c894f2e5ad52f172a1246727617a777752c13a6937384b8a8317f56e
 - Burn 250 on Arc: https://explorer.testnet.arc.io/tx/0xf2c76258701a4f0f8947f2094e1e36e081d8c16a8b2d7c8acf71a26e2c76f8e0
 - Delivery on Sepolia: https://sepolia.etherscan.io/tx/0xbab91926b9360f28fe08216e6bc6dc013cd0ad2cdbc6381dc19eb9e995fd0471
@@ -61,3 +61,7 @@ Avalanche Fuji, OP Sepolia, Arbitrum Sepolia, Base Sepolia and Polygon Amoy are 
 4. Tap Connect wallet, then Sign in. Signing is free.
 5. Get test USDC at https://faucet.circle.com and Sepolia ETH from a Sepolia faucet.
 6. Tap Create asset, follow the steps, mint, enable Ethereum Sepolia, and transfer.
+
+## Correction (second pass)
+
+The first version of the verification gate looked up a remote deployment's first step on the network being set up. That step is actually sent on Arc, so it would have failed for real users, and the first delivery check was not matched to its origin. Both are fixed: the first step is checked on Arc, and every delivery must carry the CCTP nonce of its own originating message. The explorer links above were also wrong in the first report and are now correct.

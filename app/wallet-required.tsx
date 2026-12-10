@@ -29,10 +29,12 @@ import {
 } from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ConnectWalletButton } from "./connect-wallet";
+import { useI18n } from "./i18n";
 import { useWallet } from "./wallet";
 
 export function WalletRequired({ description }: { description: string }) {
   const { status } = useWallet();
+  const { t } = useI18n();
   // Still reconnecting, so don't flash a connect prompt at a wallet that's about to show up.
   if (status === "loading") return <Skeleton className="h-64 w-full rounded-xl" />;
 
@@ -43,7 +45,7 @@ export function WalletRequired({ description }: { description: string }) {
           <Wallet />
         </EmptyMedia>
         <EmptyTitle>
-          {status === "signed-out" ? "Sign in with your wallet" : "Connect your wallet"}
+          {status === "signed-out" ? t("walletRequired.signIn") : t("walletRequired.connect")}
         </EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>
       </EmptyHeader>

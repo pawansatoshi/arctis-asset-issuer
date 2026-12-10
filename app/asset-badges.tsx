@@ -19,23 +19,26 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { ASSET_TYPE_LABELS, isSetupComplete, type ListedAsset } from "@/lib/assets";
+import { isSetupComplete, type ListedAsset } from "@/lib/assets";
 import { ARC_TESTNET } from "@/lib/chains";
 import { setupKey, useAssetStore } from "./asset-store";
+import { useI18n } from "./i18n";
+import { assetTypeLabel } from "./i18n-labels";
 
 export function AssetBadges({ asset }: { asset: ListedAsset }) {
   const { runningSetups } = useAssetStore();
+  const { t } = useI18n();
 
   return (
     <div className="flex flex-wrap gap-1">
-      <Badge variant="secondary">{ASSET_TYPE_LABELS[asset.type]}</Badge>
+      <Badge variant="secondary">{assetTypeLabel(t, asset.type)}</Badge>
       {isSetupComplete(asset) ? (
-        <Badge variant="success">Live</Badge>
+        <Badge variant="success">{t("badge.live")}</Badge>
       ) : runningSetups.includes(setupKey(asset.id, ARC_TESTNET.id)) ? (
-        <Badge variant="outline">Setting up</Badge>
+        <Badge variant="outline">{t("common.settingUp")}</Badge>
       ) : (
         <Badge variant="outline" className="text-warning">
-          Setup interrupted
+          {t("badge.interrupted")}
         </Badge>
       )}
     </div>

@@ -27,6 +27,8 @@ import { transactionUrl, type Chain } from "@/lib/chains";
 import { isAnySetupRunning, setupKey, useAssetStore } from "./asset-store";
 import { ExplorerLink } from "./explorer-link";
 import { ConnectWalletButton } from "./connect-wallet";
+import { useI18n } from "./i18n";
+import { setupStepLabel } from "./i18n-labels";
 import { StepList, statusAt } from "./step-list";
 import { useWallet } from "./wallet";
 
@@ -38,6 +40,7 @@ export function SetupProgress({ asset, chain, allowManualDelivery = false }: {
   allowManualDelivery?: boolean;
 }) {
   const { runningSetups, failures } = useAssetStore();
+  const { t } = useI18n();
   const key = setupKey(asset.id, chain.id);
   const running = runningSetups.includes(key);
   const failure = failures[key];
@@ -52,7 +55,7 @@ export function SetupProgress({ asset, chain, allowManualDelivery = false }: {
         steps={setupStepsOn(chain).map((step, index) => {
           const transactionHash = index < finished ? setup.transactions[index] : index === finished && sent;
           return {
-            label: step.label,
+            label: setupStepLabel(t, step.kind),
             // Where the transaction lands: a remote deploy is sent on Arc.
             description: step.network.name,
             status: statusAt(index, finished, running),
@@ -65,7 +68,7 @@ export function SetupProgress({ asset, chain, allowManualDelivery = false }: {
       {failure && (
         <Alert variant="destructive">
           <WarningTriangle />
-          <AlertTitle>Setup stopped</AlertTitle>
+          <AlertTitle>{t("setup.stopped")}</AlertTitle>
           <AlertDescription>{failure}</AlertDescription>
         </Alert>
       )}
@@ -85,11 +88,12 @@ function ResumeSetup({ asset, chain, allowManualDelivery }: {
 }) {
   const { resumeSetup, runningSetups } = useAssetStore();
   const { address } = useWallet();
+  const { t } = useI18n();
 
   if (!address) return <ConnectWalletButton className="self-start" />;
   if (!isAddressEqual(address, asset.issuer)) {
     return (
-      <p className="text-muted-foreground">Only the issuer wallet can resume setup.</p>
+      <p className="text-muted-foreground">{t("setup.onlyIssuerResume")}</p>
     );
   }
   return (
@@ -99,7 +103,7 @@ function ResumeSetup({ asset, chain, allowManualDelivery }: {
       onClick={() => resumeSetup(asset, chain, allowManualDelivery)}
     >
       <Refresh data-icon="inline-start" />
-      {allowManualDelivery ? "Resume with manual delivery" : "Resume setup"}
+      {allowManualDelivery ? t("setup.resumeManual") : t("common.resumeSetup")}
     </Button>
   );
 }

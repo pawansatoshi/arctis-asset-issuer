@@ -9,15 +9,79 @@ Powered by Arc and Circle CCTP. Source: [pawansatoshi/arctis-asset-issuer](https
 ## What Arctis adds to the upstream sample
 
 - Arctis branding, palette and logo, with light and dark themes.
-- English and Hindi interface (the shell, wallet dialogs, banner, footer and network page are translated; the longer asset and transfer dialogs are still English).
-- A network map page with all seven networks. Only Arc Testnet and Ethereum Sepolia are marked verified. The other five are marked experimental.
-- Android help: if no wallet is injected, the connect dialog offers an "Open in MetaMask app" link. Brave on Android and the MetaMask in-app browser inject wallets themselves.
-- **Server-side verification of transaction hashes.** The browser asks `/api/verify-transaction` to look a hash up onchain (right chain, sent by the signed-in wallet, to a CCTP contract or the asset's own token). Only then can the database record it. A database migration refuses any hash that was not verified. This closes the upstream "transfer records are not verified onchain" limitation for new records.
-- A CI workflow (`.github/workflows/ci.yml`) running lint, type check, unit tests and a production build.
+- English and Hindi interface, including the create, mint and transfer dialogs. Error text that comes from the CCTP libraries or wallets stays in English.
+- A network map page with all seven networks. Only Arc Testnet and Ethereum Sepolia are marked verified. The other five are marked experimental until tested onchain.
+- Android help: if no wallet is injected, the connect dialog offers an "Open in MetaMask app" link. See the [mobile guide](docs/MOBILE_GUIDE.md).
+- Server-side verification of every recorded transaction hash, with deliveries matched to the exact burn or deployment that produced them, replay protection and persistent rate limits. See [Security model](#security-model).
+- A CI workflow (`.github/workflows/ci.yml`) running a secret scan, lint, type check, unit tests and a production build.
 
-## Run it locally
+## Architecture
 
-See "Getting Started" below. Arctis also needs one extra server-only variable when `NEXT_PUBLIC_SUPABASE_URL` is relative: `SUPABASE_URL`.
+```
+Browser (Next.js, wagmi, viem)
+  |  signs transactions with the user's wallet (never a server key)
+  |  Sign in with Ethereum -> Supabase Auth session
+  v
+CCTP contracts on Arc Testnet and the destination network      Circle Iris (attestations)
+  ^                                                                  ^
+  |  getTransaction / getTransactionReceipt                          |  message and nonce for a burn
+  |                                                                  |
+Next.js route /api/verify-transaction  ---------------------------- +
+  |  service key, server only
+  v
+Supabase Postgres: assets, setup_transactions, issuer_mints, transfers (RLS, triggers),
+                   verified_transactions, api_rate_limits (service role only)
+Supabase Storage: asset-images (public read, each wallet writes its own folder)
+```
+
+The app deploys no contracts of its own. All token logic is Circle's CrossChainTokenService and TokenManager.
+
+## Security model
+
+- **Records need proof.** The browser asks `/api/verify-transaction` to check a hash before saving it. The route reads the signed-in wallet from the Supabase session, never from the request body. Database triggers refuse any hash without a matching verified row for that wallet.
+- **Wallet transactions** (token deploy and remote deploy on Arc, mints, burns) must be sent by the signed-in wallet to the CCTP service, or for a mint to the asset's own Arc token, and only the asset's issuer can record a mint.
+- **Deliveries are matched to their origin.** For a transfer's mint, or a remote deployment's delivery on the other network, the server asks Circle's attestation service for the origin's CCTP message, then requires the delivery to have logged that message's nonce from the message transmitter, between the right two networks. The origin must already be verified for the same wallet. A forwarder's delivery of any other message is refused.
+- **Replay and duplicates.** The database allows one delivery per origin transaction and one record per message nonce, and every hash column is unique.
+- **Rate limits.** 60 requests a minute per client address and 30 per wallet, counted in Postgres so the limit holds across serverless instances. If the counter fails the route refuses.
+- **Secrets.** The service key is read only by the server route. The browser has the publishable key. `.env*` files are gitignored, and CI scans the history with gitleaks.
+- **Known limits.** A holder count above 100 still breaks the supply display (upstream). Real-world asset details are demonstration data. Rate limits key on `x-forwarded-for`, which Vercel sets.
+
+## Verified testnet run
+
+A disposable test wallet (`0x2cD8014c6BF6a8acF7f63626B12FC0F632399FfC`, testnet only) ran a full Arc to Ethereum Sepolia round trip through the app's own launch, mint and transfer code. Final balances: 850 on Arc and 150 on Sepolia, total supply 1000.
+
+| Step | Network | Transaction |
+| --- | --- | --- |
+| Launch token | Arc Testnet | [0x2002442d...](https://explorer.testnet.arc.io/tx/0x2002442d953c922f16f0a83a3b103e8572f3538e15e26a5ffa176773d2e2349c) |
+| Send the Sepolia deployment | Arc Testnet | [0x11a5f396...](https://explorer.testnet.arc.io/tx/0x11a5f396da0229c251c944c712efc091c76ecb8a4e651f9df06610b53c60c4bf) |
+| Deployment delivered by Circle | Ethereum Sepolia | [0xcf15f707...](https://sepolia.etherscan.io/tx/0xcf15f70729bc7999393a79a5b0569a41302baabe195dc6ca34606e90f7121608) |
+| Mint 1,000 | Arc Testnet | [0xf9948769...](https://explorer.testnet.arc.io/tx/0xf9948769c894f2e5ad52f172a1246727617a777752c13a6937384b8a8317f56e) |
+| Burn 250 | Arc Testnet | [0xf2c76258...](https://explorer.testnet.arc.io/tx/0xf2c76258701a4f0f8947f2094e1e36e081d8c16a8b2d7c8acf71a26e2c76f8e0) |
+| Mint 250 (delivery) | Ethereum Sepolia | [0xbab91926...](https://sepolia.etherscan.io/tx/0xbab91926b9360f28fe08216e6bc6dc013cd0ad2cdbc6381dc19eb9e995fd0471) |
+| Burn 100 | Ethereum Sepolia | [0x05b2ef9c...](https://sepolia.etherscan.io/tx/0x05b2ef9c76cdd6de247f0ad91c33f51c2f4677f87a0eebc1f8584b3450b6c8cc) |
+| Mint 100 (delivery) | Arc Testnet | [0xb221d355...](https://explorer.testnet.arc.io/tx/0xb221d3559fc8d50343c6075e40abfbecc3eb23f86eb66702598709ff5f8b4abb) |
+
+These ran with a local key in place of a browser wallet and in-memory records. They prove the chain logic, not the browser UI.
+
+## Test results
+
+- Unit tests: 410 pass (the 391 from upstream plus 19 for verification, delivery matching and rate limiting). Lint, type check and the production build pass.
+- `scripts/e2e-security.ts` replays the run above against the verification route and the database: 43 checks covering sign-in, wrong-wallet and wrong-chain attempts, mismatched deliveries, replay, RLS and rate limits. All pass on local Supabase.
+- Live testnet: `npm run test:testnet` (needs a funded throwaway `DEV_PRIVATE_KEY`).
+
+## Deployment
+
+Free tier only: Supabase (database, auth, storage), Vercel Hobby (Next.js with server routes) and GitHub Actions. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+Environment variables used by the code:
+
+| Variable | Scope | Purpose |
+| --- | --- | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | Public | Supabase project URL |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public | Supabase publishable key |
+| `SUPABASE_SECRET_KEY` | Server only | Used by the verification route. Never prefix with `NEXT_PUBLIC_` |
+| `SUPABASE_URL` | Server, optional | Absolute URL when the public one is a relative proxy path |
+| `NEXT_PUBLIC_RPC_<CHAIN>` | Public, optional | RPC overrides |
 
 ---
 

@@ -66,7 +66,6 @@ import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import {
-  ASSET_TYPE_LABELS,
   DEFAULT_DECIMALS,
   IMAGE_TYPES,
   isSetupComplete,
@@ -90,6 +89,8 @@ import { AssetContracts } from "./asset-contracts";
 import { useAssetStore } from "./asset-store";
 import { DetailList, DetailRow } from "./details";
 import { ErrorAlert } from "./error-alert";
+import { assetTypeDescription, assetTypeLabel, fill, rwaCategoryLabel, type Translate } from "./i18n-labels";
+import { useI18n } from "./i18n";
 import { LoadingSkeleton } from "./loading-skeleton";
 import { MintingPermissions } from "./minting-permissions";
 import { MintDialog } from "./mint-dialog";
@@ -100,11 +101,6 @@ import { ConnectWalletButton } from "./connect-wallet";
 import { CopyButton } from "./copy-button";
 import { useAsset } from "./use-asset";
 import { useWallet } from "./wallet";
-
-const ASSET_TYPE_DESCRIPTIONS: Record<AssetType, string> = {
-  community: "A meme coin or any token for a community.",
-  "real-world": "A token that stands for something off-chain, like a bond or a building.",
-};
 
 const ASSET_TYPES: AssetType[] = ["community", "real-world"];
 
@@ -163,46 +159,46 @@ function isFilledWithin(value: string, maxLength: number) {
   return trimmed.length > 0 && trimmed.length <= maxLength;
 }
 
-function validateTokenDetails(draft: Draft): DraftErrors {
+function validateTokenDetails(draft: Draft, t: Translate): DraftErrors {
   const errors: DraftErrors = {};
   if (!isFilledWithin(draft.name, MAX_NAME_LENGTH)) {
-    errors.name = `Enter a name, up to ${MAX_NAME_LENGTH} characters.`;
+    errors.name = fill(t("create.err.name"), { max: MAX_NAME_LENGTH });
   }
   if (!SYMBOL_PATTERN.test(draft.symbol)) {
-    errors.symbol = `Use up to ${MAX_SYMBOL_LENGTH} capital letters or digits.`;
+    errors.symbol = fill(t("create.err.symbol"), { max: MAX_SYMBOL_LENGTH });
   }
   if (!isFilledWithin(draft.description, MAX_DESCRIPTION_LENGTH)) {
-    errors.description = `Enter a description, up to ${MAX_DESCRIPTION_LENGTH} characters.`;
+    errors.description = fill(t("create.err.description"), { max: MAX_DESCRIPTION_LENGTH });
   }
   if (!draft.image) {
-    errors.image = "Choose an image.";
+    errors.image = t("create.err.imageMissing");
   } else if (!IMAGE_TYPES.includes(draft.image.file.type)) {
-    errors.image = "Use a PNG, JPEG, GIF or WebP image.";
+    errors.image = t("create.err.imageType");
   } else if (draft.image.file.size > MAX_IMAGE_BYTES) {
-    errors.image = `Use an image up to ${MAX_IMAGE_MEGABYTES} MB.`;
+    errors.image = fill(t("create.err.imageSize"), { max: MAX_IMAGE_MEGABYTES });
   }
   if (!WHOLE_NUMBER_PATTERN.test(draft.decimals) || Number(draft.decimals) > MAX_DECIMALS) {
-    errors.decimals = `Enter a whole number from 0 to ${MAX_DECIMALS}.`;
+    errors.decimals = fill(t("create.err.decimals"), { max: MAX_DECIMALS });
   }
   return errors;
 }
 
-function validateRealWorldDetails(draft: Draft): DraftErrors {
+function validateRealWorldDetails(draft: Draft, t: Translate): DraftErrors {
   const errors: DraftErrors = {};
-  if (!draft.issuerName.trim()) errors.issuerName = "Enter the issuer's name.";
+  if (!draft.issuerName.trim()) errors.issuerName = t("create.err.issuerName");
   if (!draft.underlyingDescription.trim()) {
-    errors.underlyingDescription = "Describe what the token stands for.";
+    errors.underlyingDescription = t("create.err.underlying");
   }
   const documentUrl = draft.documentUrl.trim();
   if (documentUrl && !isWebUrl(documentUrl)) {
-    errors.documentUrl = "Enter a link starting with http:// or https://.";
+    errors.documentUrl = t("create.err.documentUrl");
   }
   return errors;
 }
 
-function validateDraft(draft: Draft): DraftErrors {
-  if (draft.type === "community") return validateTokenDetails(draft);
-  return { ...validateTokenDetails(draft), ...validateRealWorldDetails(draft) };
+function validateDraft(draft: Draft, t: Translate): DraftErrors {
+  if (draft.type === "community") return validateTokenDetails(draft, t);
+  return { ...validateTokenDetails(draft, t), ...validateRealWorldDetails(draft, t) };
 }
 
 function toConfig(draft: Draft): AssetConfig {
@@ -290,17 +286,16 @@ type ConfigureProps = {
 
 function Configure({ draft, onChange, onReview }: ConfigureProps) {
   const { address } = useWallet();
+  const { t } = useI18n();
   const [showErrors, setShowErrors] = useState(false);
-  const errors = validateDraft(draft);
+  const errors = validateDraft(draft, t);
   const errorFor = (field: keyof Draft) => (showErrors ? errors[field] : undefined);
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Create asset</DialogTitle>
-        <DialogDescription>
-          Choose carefully. These details can&apos;t be changed once the asset is launched.
-        </DialogDescription>
+        <DialogTitle>{t("assets.create")}</DialogTitle>
+        <DialogDescription>{t("create.warning")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <form
@@ -317,7 +312,7 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
           }}
         >
           <FieldSet>
-            <FieldLegend>Asset type</FieldLegend>
+            <FieldLegend>{t("create.assetType")}</FieldLegend>
             <RadioGroup
               value={draft.type}
               onValueChange={(value) => {
@@ -331,8 +326,8 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                   <Field orientation="horizontal">
                     <RadioGroupItem id={type} value={type} />
                     <FieldContent>
-                      <FieldTitle>{ASSET_TYPE_LABELS[type]}</FieldTitle>
-                      <FieldDescription>{ASSET_TYPE_DESCRIPTIONS[type]}</FieldDescription>
+                      <FieldTitle>{assetTypeLabel(t, type)}</FieldTitle>
+                      <FieldDescription>{assetTypeDescription(t, type)}</FieldDescription>
                     </FieldContent>
                   </Field>
                 </FieldLabel>
@@ -341,14 +336,14 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
           </FieldSet>
 
           <FieldSet>
-            <FieldLegend>Token details</FieldLegend>
+            <FieldLegend>{t("create.tokenDetails")}</FieldLegend>
             <FieldGroup>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field data-invalid={Boolean(errorFor("name"))}>
-                  <FieldLabel htmlFor="name">Name</FieldLabel>
+                  <FieldLabel htmlFor="name">{t("common.name")}</FieldLabel>
                   <Input
                     id="name"
-                    placeholder="Name your token"
+                    placeholder={t("create.namePlaceholder")}
                     maxLength={MAX_NAME_LENGTH}
                     value={draft.name}
                     aria-invalid={Boolean(errorFor("name"))}
@@ -357,10 +352,10 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                   <FieldError>{errorFor("name")}</FieldError>
                 </Field>
                 <Field data-invalid={Boolean(errorFor("symbol"))}>
-                  <FieldLabel htmlFor="symbol">Symbol</FieldLabel>
+                  <FieldLabel htmlFor="symbol">{t("common.symbol")}</FieldLabel>
                   <Input
                     id="symbol"
-                    placeholder="e.g. DOGE"
+                    placeholder={t("create.symbolPlaceholder")}
                     maxLength={MAX_SYMBOL_LENGTH}
                     value={draft.symbol}
                     aria-invalid={Boolean(errorFor("symbol"))}
@@ -372,10 +367,10 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                 </Field>
               </div>
               <Field data-invalid={Boolean(errorFor("description"))}>
-                <FieldLabel htmlFor="description">Description</FieldLabel>
+                <FieldLabel htmlFor="description">{t("common.description")}</FieldLabel>
                 <Textarea
                   id="description"
-                  placeholder="Write a short description"
+                  placeholder={t("create.descriptionPlaceholder")}
                   maxLength={MAX_DESCRIPTION_LENGTH}
                   value={draft.description}
                   aria-invalid={Boolean(errorFor("description"))}
@@ -384,7 +379,7 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                 <FieldError>{errorFor("description")}</FieldError>
               </Field>
               <Field data-invalid={Boolean(errorFor("decimals"))}>
-                <FieldLabel htmlFor="decimals">Decimals</FieldLabel>
+                <FieldLabel htmlFor="decimals">{t("common.decimals")}</FieldLabel>
                 <Input
                   id="decimals"
                   type="number"
@@ -395,11 +390,11 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                   aria-invalid={Boolean(errorFor("decimals"))}
                   onChange={(event) => onChange({ decimals: event.target.value })}
                 />
-                <FieldDescription>The same on every chain.</FieldDescription>
+                <FieldDescription>{t("create.decimalsHint")}</FieldDescription>
                 <FieldError>{errorFor("decimals")}</FieldError>
               </Field>
               <Field data-invalid={Boolean(errorFor("image"))}>
-                <FieldLabel htmlFor="image">Image</FieldLabel>
+                <FieldLabel htmlFor="image">{t("common.image")}</FieldLabel>
                 <ImageDropArea
                   image={draft.image}
                   symbol={draft.symbol}
@@ -422,7 +417,7 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
       <DialogFooter>
         {address ? (
           <Button type="submit" form={CONFIGURE_FORM_ID}>
-            Review
+            {t("common.review")}
           </Button>
         ) : (
           <ConnectWalletButton />
@@ -440,6 +435,7 @@ type ImageDropAreaProps = {
 };
 
 function ImageDropArea({ image, symbol, invalid, onChoose }: ImageDropAreaProps) {
+  const { t } = useI18n();
   const input = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const chooseFirst = (files: FileList | null) => {
@@ -480,13 +476,13 @@ function ImageDropArea({ image, symbol, invalid, onChoose }: ImageDropAreaProps)
         </ItemMedia>
       )}
       <ItemContent>
-        <ItemTitle>Select an image to upload</ItemTitle>
-        <ItemDescription>or drag and drop it here</ItemDescription>
+        <ItemTitle>{t("create.imageSelect")}</ItemTitle>
+        <ItemDescription>{t("create.imageDrag")}</ItemDescription>
       </ItemContent>
       <ItemActions>
         <Button type="button" variant="outline" size="sm" onClick={() => input.current?.click()}>
           <Upload data-icon="inline-start" />
-          {image ? "Replace" : "Upload"}
+          {image ? t("create.replace") : t("create.upload")}
         </Button>
         {/* The button opens it, so it skips the tab order. */}
         <Input
@@ -511,14 +507,15 @@ type RealWorldFieldsProps = {
 };
 
 function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
+  const { t } = useI18n();
   return (
     <FieldSet>
-      <FieldLegend className="mb-4">Real-world asset</FieldLegend>
+      <FieldLegend className="mb-4">{t("assetType.realWorld")}</FieldLegend>
       <DemoInformationAlert />
       <FieldGroup>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field data-invalid={Boolean(errorFor("issuerName"))}>
-            <FieldLabel htmlFor="issuer-name">Issuer name</FieldLabel>
+            <FieldLabel htmlFor="issuer-name">{t("create.issuerName")}</FieldLabel>
             <Input
               id="issuer-name"
               value={draft.issuerName}
@@ -528,7 +525,7 @@ function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
             <FieldError>{errorFor("issuerName")}</FieldError>
           </Field>
           <Field>
-            <FieldLabel htmlFor="category">Asset category</FieldLabel>
+            <FieldLabel htmlFor="category">{t("create.category")}</FieldLabel>
             <Select
               value={draft.category}
               onValueChange={(value) => {
@@ -537,12 +534,12 @@ function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
               }}
             >
               <SelectTrigger id="category" className="w-full">
-                <SelectValue />
+                <SelectValue>{(value: RwaCategory) => rwaCategoryLabel(t, value)}</SelectValue>
               </SelectTrigger>
               <SelectContent alignItemWithTrigger={false}>
                 {RWA_CATEGORIES.map((category) => (
                   <SelectItem key={category} value={category}>
-                    {category}
+                    {rwaCategoryLabel(t, category)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -550,10 +547,10 @@ function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
           </Field>
         </div>
         <Field data-invalid={Boolean(errorFor("underlyingDescription"))}>
-          <FieldLabel htmlFor="underlying">Underlying asset</FieldLabel>
+          <FieldLabel htmlFor="underlying">{t("create.underlying")}</FieldLabel>
           <Textarea
             id="underlying"
-            placeholder="What the token stands for"
+            placeholder={t("create.underlyingPlaceholder")}
             value={draft.underlyingDescription}
             aria-invalid={Boolean(errorFor("underlyingDescription"))}
             onChange={(event) =>
@@ -564,8 +561,8 @@ function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
         </Field>
         <Field data-invalid={Boolean(errorFor("documentUrl"))}>
           <FieldLabel htmlFor="document">
-            Supporting document link
-            <span className="text-muted-foreground">(Optional)</span>
+            {t("create.document")}
+            <span className="text-muted-foreground">{t("create.optional")}</span>
           </FieldLabel>
           <Input
             id="document"
@@ -591,6 +588,7 @@ type ReviewProps = {
 
 function Review({ config, image, onBack, onLaunched }: ReviewProps) {
   const { address } = useWallet();
+  const { t } = useI18n();
   const { launchAsset } = useAssetStore();
   // Made once per review, so retrying a failed launch can't create a second asset.
   const [assetId] = useState(() => crypto.randomUUID());
@@ -605,26 +603,26 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Review</DialogTitle>
-        <DialogDescription>Check everything before you launch.</DialogDescription>
+        <DialogTitle>{t("common.reviewTitle")}</DialogTitle>
+        <DialogDescription>{t("create.reviewDesc")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
-        <Section title="Token">
+        <Section title={t("common.token")}>
           <DetailList>
-            <DetailRow label="Type">{ASSET_TYPE_LABELS[config.type]}</DetailRow>
-            <DetailRow label="Image">
+            <DetailRow label={t("common.type")}>{assetTypeLabel(t, config.type)}</DetailRow>
+            <DetailRow label={t("common.image")}>
               <AssetAvatar imageUrl={image.previewUrl} symbol={config.symbol} />
             </DetailRow>
-            <DetailRow label="Name">{config.name}</DetailRow>
-            <DetailRow label="Symbol">{config.symbol}</DetailRow>
-            <DetailRow label="Description">{config.description}</DetailRow>
-            <DetailRow label="Decimals">{config.decimals}</DetailRow>
-            <DetailRow label="Starting supply">0</DetailRow>
+            <DetailRow label={t("common.name")}>{config.name}</DetailRow>
+            <DetailRow label={t("common.symbol")}>{config.symbol}</DetailRow>
+            <DetailRow label={t("common.description")}>{config.description}</DetailRow>
+            <DetailRow label={t("common.decimals")}>{config.decimals}</DetailRow>
+            <DetailRow label={t("create.startingSupply")}>0</DetailRow>
             {address && (
-              <DetailRow label="Issuer wallet">
+              <DetailRow label={t("create.issuerWallet")}>
                 <span className="inline-flex items-center gap-1">
                   <span className="font-mono">{shortenHex(address)}</span>
-                  <CopyButton value={address} label="Copy address" />
+                  <CopyButton value={address} label={t("wallet.copy")} />
                 </span>
               </DetailRow>
             )}
@@ -633,24 +631,24 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
         {address && (
           <>
             <Separator />
-            <Section title="Minting permissions">
+            <Section title={t("common.mintingPermissions")}>
               {/* Launched on Arc only; other networks are enabled later. */}
               <MintingPermissions issuer={address} networks={[]} />
             </Section>
           </>
         )}
         <Separator />
-        <Section title="Enabled networks and estimated costs">
+        <Section title={t("create.enabledNetworks")}>
           {address ? (
             <EstimatedCosts issuer={address} config={config} />
           ) : (
-            <p className="text-sm text-muted-foreground">Connect a wallet to estimate costs.</p>
+            <p className="text-sm text-muted-foreground">{t("create.connectToEstimate")}</p>
           )}
         </Section>
         {config.type === "real-world" && (
           <>
             <Separator />
-            <Section title="Real-world asset">
+            <Section title={t("assetType.realWorld")}>
               <RealWorldDetailsList details={config.realWorld} />
             </Section>
           </>
@@ -660,7 +658,7 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
       <DialogFooter>
         <Button variant="outline" disabled={launching.isPending} onClick={onBack}>
           <ArrowLeft data-icon="inline-start" />
-          Edit
+          {t("common.edit")}
         </Button>
         {address ? (
           <Button disabled={launching.isPending} onClick={() => launching.mutate(address)}>
@@ -669,7 +667,7 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
             ) : (
               <Rocket data-icon="inline-start" />
             )}
-            Launch asset
+            {t("create.launch")}
           </Button>
         ) : (
           <ConnectWalletButton />
@@ -682,6 +680,7 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
 // One deploy transaction, paid in Arc's gas token. A launch sets up Arc only.
 function EstimatedCosts({ issuer, config }: { issuer: Address; config: AssetConfig }) {
   const wagmiConfig = useConfig();
+  const { t } = useI18n();
   const chain = ARC_TESTNET;
   const costs = useQuery({
     queryKey: ["launch-cost", issuer, config],
@@ -693,7 +692,7 @@ function EstimatedCosts({ issuer, config }: { issuer: Address; config: AssetConf
   const cost = costs.data;
   return (
     <DetailList>
-      <DetailRow label={`Deploy on ${chain.name}`}>
+      <DetailRow label={fill(t("create.deployOn"), { chain: chain.name })}>
         {cost === undefined ? (
           <Spinner />
         ) : (
@@ -706,6 +705,7 @@ function EstimatedCosts({ issuer, config }: { issuer: Address; config: AssetConf
 
 function LaunchProgress({ assetId }: { assetId: string }) {
   const asset = useAsset(assetId);
+  const { t } = useI18n();
   const [minting, setMinting] = useState(false);
   if (!asset) return <LoadingSkeleton />;
   const complete = isSetupComplete(asset);
@@ -713,21 +713,19 @@ function LaunchProgress({ assetId }: { assetId: string }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{complete ? `${asset.symbol} is live` : `Launching ${asset.symbol}`}</DialogTitle>
+        <DialogTitle>{fill(t(complete ? "create.isLive" : "create.launching"), { symbol: asset.symbol })}</DialogTitle>
         <DialogDescription>
-          {complete
-            ? "Setup is done. Supply starts at zero until you mint."
-            : "Sign the deploy in your wallet. If setup stops, you can resume it from the asset page."}
+          {t(complete ? "create.liveDesc" : "create.launchingDesc")}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
-        <Section title="Setup">
+        <Section title={t("common.setup")}>
           <SetupProgress asset={asset} chain={ARC_TESTNET} />
         </Section>
         {complete && (
           <>
             <Separator />
-            <Section title="Contracts">
+            <Section title={t("common.contracts")}>
               <AssetContracts asset={asset} />
             </Section>
           </>
@@ -736,9 +734,9 @@ function LaunchProgress({ assetId }: { assetId: string }) {
       {complete && (
         <DialogFooter>
           <Link href={assetPath(asset.id)} className={buttonVariants({ variant: "outline" })}>
-            View asset
+            {t("create.viewAsset")}
           </Link>
-          <Button onClick={() => setMinting(true)}>Mint tokens</Button>
+          <Button onClick={() => setMinting(true)}>{t("common.mintTokens")}</Button>
           <MintDialog asset={asset} open={minting} onOpenChange={setMinting} />
         </DialogFooter>
       )}

@@ -22,28 +22,30 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { buttonVariants } from "@/components/ui/button";
 import type { RealWorldDetails } from "@/lib/assets";
 import { DetailList, DetailRow } from "./details";
+import { useI18n } from "./i18n";
+import { rwaCategoryLabel } from "./i18n-labels";
 
 export function DemoInformationAlert() {
+  const { t } = useI18n();
   return (
     <Alert>
       <InfoCircle />
-      <AlertTitle>Demo information</AlertTitle>
-      <AlertDescription>
-        Backing and documents for real-world assets are simulated. Nothing here is verified.
-      </AlertDescription>
+      <AlertTitle>{t("rwa.demoTitle")}</AlertTitle>
+      <AlertDescription>{t("rwa.demoBody")}</AlertDescription>
     </Alert>
   );
 }
 
 export function RealWorldDetailsList({ details }: { details: RealWorldDetails }) {
+  const { t } = useI18n();
   return (
     <div className="flex flex-col gap-4">
       <DemoInformationAlert />
       <DetailList>
-        <DetailRow label="Issuer name">{details.issuerName}</DetailRow>
-        <DetailRow label="Asset category">{details.category}</DetailRow>
-        <DetailRow label="Underlying asset">{details.underlyingDescription}</DetailRow>
-        <DetailRow label="Supporting document">
+        <DetailRow label={t("create.issuerName")}>{details.issuerName}</DetailRow>
+        <DetailRow label={t("create.category")}>{rwaCategoryLabel(t, details.category)}</DetailRow>
+        <DetailRow label={t("create.underlying")}>{details.underlyingDescription}</DetailRow>
+        <DetailRow label={t("rwa.supportingDocument")}>
           {details.documentUrl ? (
             <a
               href={details.documentUrl}
@@ -57,7 +59,7 @@ export function RealWorldDetailsList({ details }: { details: RealWorldDetails })
               {details.documentUrl}
             </a>
           ) : (
-            "None"
+            t("common.none")
           )}
         </DetailRow>
       </DetailList>

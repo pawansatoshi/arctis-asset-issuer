@@ -27,7 +27,6 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
-  ASSET_TYPE_LABELS,
   balanceOf,
   hasHoldings,
   isChainEnabled,
@@ -45,6 +44,8 @@ import { AssetContracts } from "../../asset-contracts";
 import { ASSETS_QUERY_KEY } from "../../asset-store";
 import { AssetNetworks } from "../../asset-networks";
 import { DetailList, DetailRow } from "../../details";
+import { useI18n } from "../../i18n";
+import { assetTypeLabel, fill } from "../../i18n-labels";
 import { HoldingsUnreadAlert } from "../../error-alert";
 import { LoadingSkeleton } from "../../loading-skeleton";
 import { MintingPermissions } from "../../minting-permissions";
@@ -60,6 +61,7 @@ import { AssetHeader } from "./asset-header";
 export function AssetDetails({ assetId }: { assetId: string }) {
   const record = useAssetRecord(assetId);
   const { address } = useWallet();
+  const { t } = useI18n();
   const [minting, setMinting] = useState(false);
   const [transferring, setTransferring] = useState(false);
   if (!record) return <LoadingSkeleton />;
@@ -76,7 +78,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         {complete && isIssuer && (
           <Button onClick={() => setMinting(true)}>
             <Plus data-icon="inline-start" />
-            Mint tokens
+            {t("common.mintTokens")}
           </Button>
         )}
         {canTransfer && (
@@ -86,7 +88,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
             onClick={() => setTransferring(true)}
           >
             <DataTransferBoth data-icon="inline-start" />
-            Transfer across chains
+            {t("common.transferAcross")}
           </Button>
         )}
       </AssetHeader>
@@ -97,7 +99,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         {!complete && (
           <Card className="md:col-span-2">
             <CardHeader>
-              <CardTitle>Setup</CardTitle>
+              <CardTitle>{t("common.setup")}</CardTitle>
             </CardHeader>
             <CardContent>
               <SetupProgress asset={asset} chain={ARC_TESTNET} />
@@ -113,7 +115,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         {address && hasHoldings(asset) && <BalancesCard asset={asset} holder={address} />}
         <Card>
           <CardHeader>
-            <CardTitle>Contracts</CardTitle>
+            <CardTitle>{t("common.contracts")}</CardTitle>
           </CardHeader>
           <CardContent>
             <AssetContracts asset={asset} />
@@ -121,7 +123,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>Minting permissions</CardTitle>
+            <CardTitle>{t("common.mintingPermissions")}</CardTitle>
           </CardHeader>
           <CardContent>
             <MintingPermissions
@@ -132,13 +134,13 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         </Card>
         <Card className="md:col-span-2">
           <CardHeader>
-            <CardTitle>Details</CardTitle>
+            <CardTitle>{t("common.details")}</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-4">
             <DetailList>
-              <DetailRow label="Type">{ASSET_TYPE_LABELS[asset.type]}</DetailRow>
-              <DetailRow label="Description">{asset.description}</DetailRow>
-              <DetailRow label="Decimals">{asset.decimals}</DetailRow>
+              <DetailRow label={t("common.type")}>{assetTypeLabel(t, asset.type)}</DetailRow>
+              <DetailRow label={t("common.description")}>{asset.description}</DetailRow>
+              <DetailRow label={t("common.decimals")}>{asset.decimals}</DetailRow>
             </DetailList>
             {asset.type === "real-world" && (
               <RealWorldDetailsList details={asset.realWorld} />
@@ -148,7 +150,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         {complete && (
           <Card className="md:col-span-2">
             <CardHeader>
-              <CardTitle>Networks</CardTitle>
+              <CardTitle>{t("nav.networks")}</CardTitle>
             </CardHeader>
             <CardContent>
               <AssetNetworks asset={asset} />
@@ -162,14 +164,15 @@ export function AssetDetails({ assetId }: { assetId: string }) {
 
 // Why Transfer across chains is disabled, and who can turn it on.
 function TransfersOffAlert({ isIssuer }: { isIssuer: boolean }) {
+  const { t } = useI18n();
   return (
     <Alert variant="warning" className="md:col-span-2">
       <WarningTriangle />
-      <AlertTitle>Transfers are off</AlertTitle>
+      <AlertTitle>{t("assetDetails.transfersOff")}</AlertTitle>
       <AlertDescription>
         {isIssuer
-          ? "No network is enabled yet. Enable one in Networks below."
-          : "No network is enabled yet. Only the issuer can enable one."}
+          ? t("assetDetails.noNetworkIssuer")
+          : t("assetDetails.noNetworkOther")}
       </AlertDescription>
     </Alert>
   );
@@ -178,13 +181,14 @@ function TransfersOffAlert({ isIssuer }: { isIssuer: boolean }) {
 type SupplyCardProps = { asset: Asset; transfers: TransferActivity[]; viewer: Address | null };
 
 function SupplyCard({ asset, transfers, viewer }: SupplyCardProps) {
+  const { t } = useI18n();
   const format = (amount: bigint) => formatAssetAmount(amount, asset);
   const deployed = asset.deployments.length > 0;
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Supply</CardTitle>
+        <CardTitle>{t("assetDetails.supply")}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <DetailList>
@@ -193,16 +197,14 @@ function SupplyCard({ asset, transfers, viewer }: SupplyCardProps) {
               {format(deployment.supply)}
             </DetailRow>
           ))}
-          <DetailRow label="Supply on all networks">{format(supplyOnNetworks(asset))}</DetailRow>
+          <DetailRow label={t("common.supplyAll")}>{format(supplyOnNetworks(asset))}</DetailRow>
         </DetailList>
         <DetailList>
-          <DetailRow label="In transit, from saved transfers">{format(asset.inTransitKnown)}</DetailRow>
+          <DetailRow label={t("assetDetails.inTransitSaved")}>{format(asset.inTransitKnown)}</DetailRow>
         </DetailList>
         {deployed && <YourTransfersInFlight transfers={transfers} viewer={viewer} />}
         <p className="text-muted-foreground">
-          New supply is only minted on {ARC_TESTNET.name}. Supply on all networks is read from the
-          chains. In transit counts transfers saved in this app, which aren&apos;t checked onchain, so it
-          isn&apos;t added to it.
+          {fill(t("assetDetails.supplyNote"), { chain: ARC_TESTNET.name })}
         </p>
       </CardContent>
     </Card>
@@ -212,10 +214,11 @@ function SupplyCard({ asset, transfers, viewer }: SupplyCardProps) {
 // A network's read failed, so no number is shown rather than some of them. The rest of the page
 // doesn't need them, and checking again reads them all.
 function UnreadSupplyCard({ error }: { error: unknown }) {
+  const { t } = useI18n();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Supply</CardTitle>
+        <CardTitle>{t("assetDetails.supply")}</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <HoldingsUnreadAlert error={error} />
@@ -223,7 +226,7 @@ function UnreadSupplyCard({ error }: { error: unknown }) {
           <CheckAgainButton />
         </div>
         <p className="text-muted-foreground">
-          New supply is only minted on {ARC_TESTNET.name}.
+          {fill(t("assetDetails.supplyNoteShort"), { chain: ARC_TESTNET.name })}
         </p>
       </CardContent>
     </Card>
@@ -232,6 +235,7 @@ function UnreadSupplyCard({ error }: { error: unknown }) {
 
 // Every number in the card comes from one read, so checking again reads them all at once.
 function CheckAgainButton() {
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const checking = useIsFetching({ queryKey: ASSETS_QUERY_KEY }) > 0;
   return (
@@ -242,7 +246,7 @@ function CheckAgainButton() {
       onClick={() => void queryClient.invalidateQueries({ queryKey: ASSETS_QUERY_KEY })}
     >
       <Refresh data-icon="inline-start" />
-      Check again
+      {t("common.checkAgain")}
     </Button>
   );
 }
@@ -250,20 +254,21 @@ function CheckAgainButton() {
 // A transfer Circle delivered stays in flight here until its sender next opens it, so the
 // sender is pointed to theirs.
 function YourTransfersInFlight({ transfers, viewer }: Omit<SupplyCardProps, "asset">) {
+  const { t } = useI18n();
   const yours = viewer ? inFlightTransfersSentBy(transfers, viewer) : [];
   if (yours.length === 0) return null;
   return (
     <Alert>
       <InfoCircle />
-      <AlertTitle>Your transfers in flight</AlertTitle>
+      <AlertTitle>{t("assetDetails.inFlightTitle")}</AlertTitle>
       <AlertDescription>
         {yours.length === 1
-          ? "You sent one transfer that's still in transit here. Open it in Activity to finish it."
-          : `You sent ${yours.length} transfers that are still in transit here. Open them in Activity to finish them.`}
+          ? t("assetDetails.inFlightOne")
+          : fill(t("assetDetails.inFlightMany"), { count: yours.length })}
       </AlertDescription>
       <AlertAction>
         <Link href={ACTIVITY_PATH} className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Open Activity
+          {t("common.openActivity")}
         </Link>
       </AlertAction>
     </Alert>
@@ -271,12 +276,13 @@ function YourTransfersInFlight({ transfers, viewer }: Omit<SupplyCardProps, "ass
 }
 
 function BalancesCard({ asset, holder }: { asset: Asset; holder: Address }) {
+  const { t } = useI18n();
   const format = (amount: bigint) => formatAssetAmount(amount, asset);
 
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Your balances</CardTitle>
+        <CardTitle>{t("assetDetails.yourBalances")}</CardTitle>
       </CardHeader>
       <CardContent>
         <DetailList>
@@ -285,7 +291,7 @@ function BalancesCard({ asset, holder }: { asset: Asset; holder: Address }) {
               {format(balanceOf(deployment, holder))}
             </DetailRow>
           ))}
-          <DetailRow label="Total">{format(totalBalance(asset, holder))}</DetailRow>
+          <DetailRow label={t("common.total")}>{format(totalBalance(asset, holder))}</DetailRow>
         </DetailList>
       </CardContent>
     </Card>

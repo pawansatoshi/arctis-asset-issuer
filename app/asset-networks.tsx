@@ -36,6 +36,8 @@ import { iris, isAnySetupRunning, networkCostKey, setupKey, useAssetStore } from
 import { DetailList, DetailRow } from "./details";
 import { ErrorAlert } from "./error-alert";
 import { ExplorerLink } from "./explorer-link";
+import { useI18n } from "./i18n";
+import { fill } from "./i18n-labels";
 import { SetupProgress } from "./setup-progress";
 import { useWallet } from "./wallet";
 
@@ -60,9 +62,12 @@ export function AssetNetworks({ asset }: { asset: SavedAsset }) {
 }
 
 function EnabledNetworks({ asset }: { asset: SavedAsset }) {
+  const { t } = useI18n();
   const enabled = DESTINATION_CHAINS.filter((chain) => isChainEnabled(asset, chain.id));
   if (enabled.length === 0) {
-    return <p className="text-sm text-muted-foreground">Only on {ARC_TESTNET.name} so far.</p>;
+    return <p className="text-sm text-muted-foreground">
+        {fill(t("assetNetworks.onlyOn"), { chain: ARC_TESTNET.name })}
+      </p>;
   }
   return (
     <DetailList>
@@ -77,6 +82,7 @@ function EnabledNetworks({ asset }: { asset: SavedAsset }) {
 
 function NetworkRow({ asset, chain }: { asset: SavedAsset; chain: Chain }) {
   const { runningSetups, failures } = useAssetStore();
+  const { t } = useI18n();
   const wagmiConfig = useConfig();
   const key = setupKey(asset.id, chain.id);
   const state = networkState(asset, chain, runningSetups.includes(key), failures[key] !== undefined);
@@ -97,13 +103,13 @@ function NetworkRow({ asset, chain }: { asset: SavedAsset; chain: Chain }) {
       <div className="flex items-center justify-between gap-4">
         <h3 className="text-sm font-medium">{chain.name}</h3>
         <div className="flex items-center gap-2">
-          {!chain.testedOnchain && <Badge variant="outline">Not yet tested</Badge>}
+          {!chain.testedOnchain && <Badge variant="outline">{t("assetNetworks.notTested")}</Badge>}
           <NetworkBadge state={state} />
         </div>
       </div>
       {state === "enabled" && (
         <DetailList>
-          <DetailRow label="Token">
+          <DetailRow label={t("common.token")}>
             <TokenLink asset={asset} chain={chain} />
           </DetailRow>
         </DetailList>
@@ -135,10 +141,11 @@ function networkState(asset: SavedAsset, chain: Chain, running: boolean, failed:
 }
 
 function DeliveryFunding({ chain }: { chain: Chain }) {
+  const { t } = useI18n();
   return (
     <>
       <p className="text-sm text-muted-foreground">
-        Circle&apos;s fee is paid. If you deliver the deployment yourself, you&apos;ll pay gas in {chain.gasSymbol} on {chain.name}.
+        {fill(t("assetNetworks.feePaid"), { symbol: chain.gasSymbol, chain: chain.name })}
       </p>
       <FaucetLink chain={chain} />
     </>
@@ -146,24 +153,27 @@ function DeliveryFunding({ chain }: { chain: Chain }) {
 }
 
 function NetworkBadge({ state }: { state: NetworkState }) {
-  if (state === "enabled") return <Badge variant="success">Enabled</Badge>;
-  if (state === "setting-up") return <Badge variant="outline">Setting up</Badge>;
-  return <Badge variant="secondary">Not enabled</Badge>;
+  const { t } = useI18n();
+  if (state === "enabled") return <Badge variant="success">{t("common.enabled")}</Badge>;
+  if (state === "setting-up") return <Badge variant="outline">{t("common.settingUp")}</Badge>;
+  return <Badge variant="secondary">{t("assetNetworks.notEnabled")}</Badge>;
 }
 
 function TokenLink({ asset, chain }: { asset: SavedAsset; chain: Chain }) {
+  const { t } = useI18n();
   const deployment = findDeployment(asset, chain.id);
   // Every enabled network has a deploy, so this only shows while the records catch up.
-  if (!deployment) return <span className="text-muted-foreground">Not deployed</span>;
+  if (!deployment) return <span className="text-muted-foreground">{t("assetNetworks.notDeployed")}</span>;
   return <ExplorerLink href={addressUrl(chain, deployment.tokenAddress)} value={deployment.tokenAddress} />;
 }
 
 function SetupCost({ cost, chain }: { cost: NetworkCostQuery; chain: Chain }) {
+  const { t } = useI18n();
   if (cost.error) return <ErrorAlert error={cost.error} />;
   return (
     <>
       <DetailList>
-        <DetailRow label={`Estimated cost, paid on ${ARC_TESTNET.name}`}>
+        <DetailRow label={fill(t("assetNetworks.estimatedCost"), { chain: ARC_TESTNET.name })}>
           {cost.data === undefined ? (
             <Spinner />
           ) : (
@@ -174,9 +184,9 @@ function SetupCost({ cost, chain }: { cost: NetworkCostQuery; chain: Chain }) {
       {cost.data?.forwarded === false && (
         <Alert variant="warning">
           <WarningTriangle />
-          <AlertTitle>{chain.gasSymbol} required on {chain.name}</AlertTitle>
+          <AlertTitle>{fill(t("assetNetworks.gasRequired"), { symbol: chain.gasSymbol, chain: chain.name })}</AlertTitle>
           <AlertDescription>
-            Circle forwarding is unavailable for this quote. After paying on Arc, you&apos;ll send a separate transaction on {chain.name} to deliver the deployment.
+            {fill(t("assetNetworks.forwardingUnavailable"), { chain: chain.name })}
             <FaucetLink chain={chain} />
           </AlertDescription>
         </Alert>
@@ -186,6 +196,7 @@ function SetupCost({ cost, chain }: { cost: NetworkCostQuery; chain: Chain }) {
 }
 
 function FaucetLink({ chain }: { chain: Chain }) {
+  const { t } = useI18n();
   return (
     <a
       href={chain.faucetUrl}
@@ -193,7 +204,7 @@ function FaucetLink({ chain }: { chain: Chain }) {
       rel="noreferrer"
       className={buttonVariants({ variant: "link", size: "sm", className: "self-start" })}
     >
-      Get {chain.gasSymbol} from a faucet
+      {fill(t("assetNetworks.faucet"), { symbol: chain.gasSymbol })}
       <OpenNewWindow data-icon="inline-end" />
     </a>
   );
@@ -207,6 +218,7 @@ function EnableNetwork({ asset, chain, cost, manualDelivery }: {
   manualDelivery: boolean;
 }) {
   const { runningSetups, enableNetwork } = useAssetStore();
+  const { t } = useI18n();
   const running = runningSetups.includes(setupKey(asset.id, chain.id));
   const anyRunning = isAnySetupRunning(runningSetups, asset.id);
 
@@ -215,18 +227,18 @@ function EnableNetwork({ asset, chain, cost, manualDelivery }: {
       <SetupCost cost={cost} chain={chain} />
       {cost.data?.forwarded === true && !cost.error && (
         <p className="text-sm text-muted-foreground">
-          One transaction on {ARC_TESTNET.name}, then Circle delivers the deployment on {chain.name}.
+          {fill(t("assetNetworks.oneTransaction"), { arc: ARC_TESTNET.name, chain: chain.name })}
         </p>
       )}
       {!chain.testedOnchain && (
         <p className="text-sm text-muted-foreground">
-          Native deployment on this network is awaiting onchain testing.
+          {t("assetNetworks.awaitingTest")}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">
         <Button disabled={anyRunning} onClick={() => enableNetwork(asset, chain, manualDelivery)}>
           {running ? <Spinner data-icon="inline-start" /> : <Network data-icon="inline-start" />}
-          {manualDelivery ? "Enable with manual delivery" : "Enable"}
+          {manualDelivery ? t("assetNetworks.enableManual") : t("assetNetworks.enable")}
         </Button>
         <FaucetLink chain={ARC_TESTNET} />
       </div>

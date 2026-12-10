@@ -20,6 +20,8 @@ import type { Address } from "viem";
 import { ARC_TESTNET, type Chain } from "@/lib/chains";
 import { shortenHex } from "@/lib/format";
 import { DetailList, DetailRow } from "./details";
+import { useI18n } from "./i18n";
+import { fill, splitAt } from "./i18n-labels";
 
 type MintingPermissionsProps = {
   issuer: Address;
@@ -29,14 +31,18 @@ type MintingPermissionsProps = {
 
 // Issuer minting creates supply, on Arc only. Bridge minting only replaces what was burned elsewhere.
 export function MintingPermissions({ issuer, networks }: MintingPermissionsProps) {
+  const { t } = useI18n();
+  const [before, after] = splitAt(t("permissions.issuerOnly"), "issuer");
   return (
     <DetailList>
-      <DetailRow label={`Issuer mint on ${ARC_TESTNET.name}`}>
-        Only <span className="font-mono">{shortenHex(issuer)}</span>. Creates new supply.
+      <DetailRow label={fill(t("permissions.issuerMint"), { chain: ARC_TESTNET.name })}>
+        {before}
+        <span className="font-mono">{shortenHex(issuer)}</span>
+        {after}
       </DetailRow>
       {[ARC_TESTNET, ...networks].map((chain) => (
-        <DetailRow key={chain.id} label={`Bridge mint on ${chain.name}`}>
-          Only CCTP. Replaces tokens burned on another chain.
+        <DetailRow key={chain.id} label={fill(t("permissions.bridgeMint"), { chain: chain.name })}>
+          {t("permissions.cctpOnly")}
         </DetailRow>
       ))}
     </DetailList>

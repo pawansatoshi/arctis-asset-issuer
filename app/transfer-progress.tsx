@@ -27,8 +27,6 @@ import { Alert, AlertAction, AlertDescription, AlertTitle } from "@/components/u
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import {
-  BURN_FAILED_MESSAGE,
-  TRANSFER_STATE_LABELS,
   TRANSFER_STATES,
   type TransferActivity,
   type TransferState,
@@ -42,6 +40,8 @@ import { useAssetStore, type TransferQuote } from "./asset-store";
 import { DetailList, DetailRow } from "./details";
 import { HoldingsUnreadAlert } from "./error-alert";
 import { ExplorerLink } from "./explorer-link";
+import { useI18n } from "./i18n";
+import { fill, splitAt, transferStateLabel } from "./i18n-labels";
 import { ACTIVITY_PATH } from "./nav-items";
 import { StepList, statusAt, type StepStatus } from "./step-list";
 import { useWallet } from "./wallet";
@@ -71,6 +71,7 @@ function useIsSender(transfer: TransferActivity) {
 // Delivery only. The source burn already happened, so it is never sent again.
 export function RetryDeliveryButton({ transfer }: { transfer: TransferActivity }) {
   const { continueTransfer, runningTransfers } = useAssetStore();
+  const { t } = useI18n();
   if (!useIsSender(transfer)) return null;
 
   return (
@@ -81,7 +82,7 @@ export function RetryDeliveryButton({ transfer }: { transfer: TransferActivity }
       onClick={() => continueTransfer(transfer)}
     >
       <Refresh data-icon="inline-start" />
-      Retry delivery
+      {t("progress.retryDelivery")}
     </Button>
   );
 }
@@ -125,24 +126,26 @@ type RecordingProps = { recording: TransferActivity };
 
 // The sender's own other transfer saved it, so that one is the one to follow.
 function RecordedBySenderAlert({ asset, recording }: RecordingProps & { asset: ListedAsset }) {
+  const { t } = useI18n();
   const source = findChain(recording.sourceChainId);
   return (
     <Alert variant="destructive">
       <WarningTriangle />
-      <AlertTitle>Burn recorded by another transfer</AlertTitle>
+      <AlertTitle>{t("progress.recordedByOtherTransferTitle")}</AlertTitle>
       <AlertDescription>
         <p>
-          This transfer&apos;s burn is saved on your transfer of {formatAssetAmount(recording.amount, asset)} from{" "}
-          {source.name} to {findChain(recording.destinationChainId).name}, started{" "}
-          {formatDate(recording.createdAt)}, as this browser&apos;s record shows. Follow that transfer in
-          Activity. Don&apos;t resume this one from another browser or device: they don&apos;t have this
-          record, and could burn your tokens again.
+          {fill(t("progress.recordedByOtherTransferBody"), {
+            amount: formatAssetAmount(recording.amount, asset),
+            source: source.name,
+            destination: findChain(recording.destinationChainId).name,
+            date: formatDate(recording.createdAt),
+          })}
         </p>
         <RecordingBurnLink recording={recording} />
       </AlertDescription>
       <AlertAction>
         <Link href={ACTIVITY_PATH} className={buttonVariants({ variant: "outline", size: "sm" })}>
-          Open Activity
+          {t("common.openActivity")}
         </Link>
       </AlertAction>
     </Alert>
@@ -152,17 +155,17 @@ function RecordedBySenderAlert({ asset, recording }: RecordingProps & { asset: L
 // Another wallet's row holds this burn's hash. It isn't the sender's transfer to follow, but the
 // burn still went out once, so it's never sent again from here.
 function RecordedByOtherWalletAlert({ recording }: RecordingProps) {
+  const { t } = useI18n();
+  const [before, after] = splitAt(t("progress.recordedByOtherWalletBody"), "sender");
   return (
     <Alert variant="destructive">
       <WarningTriangle />
-      <AlertTitle>Burn recorded by another wallet</AlertTitle>
+      <AlertTitle>{t("progress.recordedByOtherWalletTitle")}</AlertTitle>
       <AlertDescription>
         <p>
-          Your burn for this transfer went out, but a transfer from another wallet,{" "}
-          <span className="font-mono">{shortenHex(recording.sender)}</span>, recorded it first. It won&apos;t
-          be sent again from this browser. Contact support with the burn below. Don&apos;t resume this
-          transfer from another browser or device: they don&apos;t have this browser&apos;s record, and
-          could burn your tokens again.
+          {before}
+          <span className="font-mono">{shortenHex(recording.sender)}</span>
+          {after}
         </p>
         <RecordingBurnLink recording={recording} />
       </AlertDescription>
@@ -183,18 +186,14 @@ function RecordingBurnLink({ recording }: RecordingProps) {
 // The held burns can't be read, so this transfer may have a burn among them. It's blocked until
 // they're cleared, and the send path refuses too.
 export function HeldBurnUnreadableAlert({ error }: { error: unknown }) {
+  const { t } = useI18n();
   return (
     <Alert variant="destructive">
       <WarningTriangle />
-      <AlertTitle>Can&apos;t read this browser&apos;s unsaved burns</AlertTitle>
+      <AlertTitle>{t("progress.unreadableTitle")}</AlertTitle>
       <AlertDescription>
         <p>{describeError(error)}</p>
-        <p>
-          This transfer is blocked so it can&apos;t pay twice: one of its burns may be in there. To unblock
-          it, open your browser&apos;s developer tools, delete the &ldquo;{UNSAVED_TRANSFERS_KEY}&rdquo; entry
-          from this site&apos;s local storage, and reload. Resuming then searches onchain for any burn that
-          landed before sending one.
-        </p>
+        <p>{fill(t("progress.unreadableBody"), { key: UNSAVED_TRANSFERS_KEY })}</p>
       </AlertDescription>
     </Alert>
   );
@@ -246,38 +245,39 @@ type TransferProgressProps = {
 };
 
 export function TransferProgress({ asset, transfer, transfers }: TransferProgressProps) {
+  const { t } = useI18n();
   const source = findChain(transfer.sourceChainId);
   const destination = findChain(transfer.destinationChainId);
 
   return (
     <>
-      <Section title="Progress">
+      <Section title={t("progress.title")}>
         <TransferSteps asset={asset} transfer={transfer} transfers={transfers} />
       </Section>
       <Separator />
-      <Section title="Transactions and balances">
+      <Section title={t("progress.txAndBalances")}>
         <DetailList>
-          <DetailRow label={`Burn on ${source.name}`}>
+          <DetailRow label={fill(t("progress.burnOn"), { chain: source.name })}>
             {transfer.sourceTransactionHash ? (
               <ExplorerLink
                 href={transactionUrl(source, transfer.sourceTransactionHash)}
                 value={transfer.sourceTransactionHash}
               />
             ) : (
-              "Not yet"
+              t("common.notYet")
             )}
           </DetailRow>
-          <DetailRow label={`Bridge mint on ${destination.name}`}>
+          <DetailRow label={fill(t("progress.bridgeMintOn"), { chain: destination.name })}>
             {transfer.destinationTransactionHash ? (
               <ExplorerLink
                 href={transactionUrl(destination, transfer.destinationTransactionHash)}
                 value={transfer.destinationTransactionHash}
               />
             ) : (
-              "Not yet"
+              t("common.notYet")
             )}
           </DetailRow>
-          <DetailRow label="Cross-chain fee">
+          <DetailRow label={t("progress.crossChainFee")}>
             {formatTokenAmount(transfer.crossChainFee, source.gasDecimals)} {source.gasSymbol}
           </DetailRow>
           {hasHoldings(asset) && <TransferBalances asset={asset} transfer={transfer} />}
@@ -289,28 +289,30 @@ export function TransferProgress({ asset, transfer, transfers }: TransferProgres
 }
 
 function TransferBalances({ asset, transfer }: { asset: Asset; transfer: TransferActivity }) {
+  const { t } = useI18n();
   const source = findChain(transfer.sourceChainId);
   const destination = findChain(transfer.destinationChainId);
 
   return (
     <>
-      <DetailRow label={`Sender's balance on ${source.name}`}>
+      <DetailRow label={fill(t("progress.senderBalanceOn"), { chain: source.name })}>
         {formatAssetAmount(balanceOn(asset, source.id, transfer.sender), asset)}
       </DetailRow>
-      <DetailRow label={`Recipient's balance on ${destination.name}`}>
+      <DetailRow label={fill(t("common.recipientBalanceOn"), { chain: destination.name })}>
         {formatAssetAmount(balanceOn(asset, destination.id, transfer.recipient), asset)}
       </DetailRow>
-      <DetailRow label="In transit">{formatAssetAmount(asset.inTransitKnown, asset)}</DetailRow>
+      <DetailRow label={t("progress.inTransit")}>{formatAssetAmount(asset.inTransitKnown, asset)}</DetailRow>
     </>
   );
 }
 
 // The PDD's states in order, the current one running while a run is going.
 export function TransferStateSteps({ state, running }: { state: TransferState; running: boolean }) {
+  const { t } = useI18n();
   return (
     <StepList
       steps={TRANSFER_STATES.map((step, index) => ({
-        label: TRANSFER_STATE_LABELS[step],
+        label: transferStateLabel(t, step),
         status: stepStatus(state, index, running),
       }))}
     />
@@ -321,6 +323,7 @@ type TransferStepsProps = { asset: ListedAsset; transfer: TransferActivity; tran
 
 function TransferSteps({ asset, transfer, transfers }: TransferStepsProps) {
   const { runningTransfers, failures, continueTransfer } = useAssetStore();
+  const { t } = useI18n();
   const isSender = useIsSender(transfer);
   const held = useHeldBurn(transfer, transfers);
   const recordedBy = held.status === "held" ? held.recordedBy : null;
@@ -345,12 +348,12 @@ function TransferSteps({ asset, transfer, transfers }: TransferStepsProps) {
       {/* Circle doesn't deliver it, so the run asks the wallet to, on the destination. */}
       {running && transfer.state === "delivering" && forwarding.data === false && (
         <p className="text-sm text-muted-foreground">
-          Confirm the delivery on {destination.name} in your wallet.
+          {fill(t("progress.confirmDelivery"), { chain: destination.name })}
         </p>
       )}
       {forwarding.error && (
         <p className="text-sm text-destructive">
-          Couldn&apos;t check whether Circle delivers this transfer: {describeError(forwarding.error)}
+          {fill(t("progress.forwardingCheckFailed"), { error: describeError(forwarding.error) })}
         </p>
       )}
       {recordedBy && <BurnRecordedAlert asset={asset} recordedBy={recordedBy} />}
@@ -358,11 +361,11 @@ function TransferSteps({ asset, transfer, transfers }: TransferStepsProps) {
       {transfer.state === "delivery-failed" && (
         <Alert variant="destructive">
           <WarningTriangle />
-          <AlertTitle>Delivery failed</AlertTitle>
+          <AlertTitle>{t("progress.deliveryFailedTitle")}</AlertTitle>
           <AlertDescription>
             {/* The reason lives with the run that failed; a reload keeps only the state. */}
             {failure && <p>{failure}</p>}
-            {isSender && <p>Retrying finishes this transfer. Your tokens won&apos;t be burned again.</p>}
+            {isSender && <p>{t("progress.retryNote")}</p>}
           </AlertDescription>
           {action === "retry-delivery" && (
             <AlertAction>
@@ -374,23 +377,23 @@ function TransferSteps({ asset, transfer, transfers }: TransferStepsProps) {
       {transfer.state === "burn-failed" && (
         <Alert variant="destructive">
           <WarningTriangle />
-          <AlertTitle>Burn failed</AlertTitle>
+          <AlertTitle>{t("progress.burnFailedTitle")}</AlertTitle>
           <AlertDescription>
-            {BURN_FAILED_MESSAGE} You can start a new transfer.
+            {t("progress.burnFailedMessage")} {t("progress.startNew")}
           </AlertDescription>
         </Alert>
       )}
       {action === "complete-on-destination" && (
         <Alert variant={failure ? "destructive" : "default"}>
           <WarningTriangle />
-          <AlertTitle>Waiting for you on {destination.name}</AlertTitle>
+          <AlertTitle>{fill(t("progress.waitingOn"), { chain: destination.name })}</AlertTitle>
           <AlertDescription>
             {failure ??
-              `Circle doesn't deliver this transfer. Your wallet sends it on ${destination.name}, paid in ${destination.gasSymbol}.`}
+              fill(t("progress.noCircleDelivery"), { chain: destination.name, symbol: destination.gasSymbol })}
           </AlertDescription>
           <AlertAction>
             <Button size="sm" variant="outline" onClick={() => continueTransfer(transfer)}>
-              Complete on {destination.name}
+              {fill(t("progress.completeOn"), { chain: destination.name })}
             </Button>
           </AlertAction>
         </Alert>
@@ -405,6 +408,7 @@ function TransferSteps({ asset, transfer, transfers }: TransferStepsProps) {
 // already went out can make the quote fail, so resuming never waits on it.
 function ResumeFees({ transfer }: { transfer: TransferActivity }) {
   const { quoteTransfer } = useAssetStore();
+  const { t } = useI18n();
   const quote = useQuery({
     queryKey: ["transfer-quote", transfer.id, transfer.sender],
     queryFn: () => quoteTransfer(transfer, transfer.sender),
@@ -418,13 +422,13 @@ function ResumeFees({ transfer }: { transfer: TransferActivity }) {
     quote.data
       ? `~${formatTokenAmount(amount(quote.data), source.gasDecimals)} ${source.gasSymbol}`
       : quote.isPending
-        ? "Estimating…"
-        : "Couldn't estimate";
+        ? t("common.estimating")
+        : t("common.couldntEstimate");
 
   return (
     <DetailList>
-      <DetailRow label="Estimated transaction fee">{estimate((fees) => fees.gas)}</DetailRow>
-      <DetailRow label="Estimated cross-chain fee">{estimate((fees) => fees.crossChainFee)}</DetailRow>
+      <DetailRow label={t("common.estTxFee")}>{estimate((fees) => fees.gas)}</DetailRow>
+      <DetailRow label={t("common.estCrossChainFee")}>{estimate((fees) => fees.crossChainFee)}</DetailRow>
     </DetailList>
   );
 }
@@ -434,19 +438,20 @@ type ResumeTransferProps = { transfer: TransferActivity; failure: string | undef
 // Tracking stopped, from a refresh or an error. Picks up from the saved state.
 function ResumeTransfer({ transfer, failure, mayBurn }: ResumeTransferProps) {
   const { continueTransfer } = useAssetStore();
+  const { t } = useI18n();
 
   return (
     <Alert variant={failure ? "destructive" : "default"}>
       <WarningTriangle />
-      <AlertTitle>{failure ? "Tracking stopped" : "Not being tracked"}</AlertTitle>
+      <AlertTitle>{failure ? t("progress.trackingStopped") : t("progress.notTracked")}</AlertTitle>
       <AlertDescription>
-        {failure ?? "This page stopped following the transfer, such as after a refresh."}
-        {mayBurn && " Resuming signs the burn if it hasn't gone out yet."}
+        {failure ?? t("progress.notFollowing")}
+        {mayBurn && ` ${t("progress.resumeSignsBurn")}`}
       </AlertDescription>
       <AlertAction>
         <Button size="sm" variant="outline" onClick={() => continueTransfer(transfer)}>
           <Refresh data-icon="inline-start" />
-          Resume
+          {t("common.resume")}
         </Button>
       </AlertAction>
     </Alert>

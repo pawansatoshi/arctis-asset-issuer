@@ -43,7 +43,6 @@ import { ARC_TESTNET, addressUrl, transactionUrl } from "@/lib/chains";
 import {
   formatAssetAmount,
   formatTokenAmount,
-  INVALID_RECIPIENT_MESSAGE,
   parseAmount,
   parseRecipient,
   shortenHex,
@@ -54,6 +53,8 @@ import { CopyButton } from "./copy-button";
 import { DetailList, DetailRow } from "./details";
 import { ErrorAlert, HoldingsUnreadAlert } from "./error-alert";
 import { ExplorerLink } from "./explorer-link";
+import { useI18n } from "./i18n";
+import { fill } from "./i18n-labels";
 import { useWallet } from "./wallet";
 import { WalletRequired } from "./wallet-required";
 
@@ -144,22 +145,23 @@ function MintSteps({ asset, step, onStepChange }: MintStepsProps) {
 type IssuerRequiredProps = { asset: ListedAsset; connected: boolean };
 
 function IssuerRequired({ asset, connected }: IssuerRequiredProps) {
+  const { t } = useI18n();
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Mint tokens</DialogTitle>
+        <DialogTitle>{t("common.mintTokens")}</DialogTitle>
       </DialogHeader>
       <DialogBody>
         {connected ? (
           <Alert variant="destructive">
             <Lock />
-            <AlertTitle>Only the issuer can mint</AlertTitle>
+            <AlertTitle>{t("mint.onlyIssuerTitle")}</AlertTitle>
             <AlertDescription>
-              This wallet didn&apos;t launch {asset.symbol}, so it can&apos;t create new supply.
+              {fill(t("mint.onlyIssuerBody"), { symbol: asset.symbol })}
             </AlertDescription>
           </Alert>
         ) : (
-          <WalletRequired description="Only the issuer wallet can mint." />
+          <WalletRequired description={t("mint.walletRequired")} />
         )}
       </DialogBody>
     </>
@@ -173,6 +175,7 @@ type MintFormProps = {
 };
 
 function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
+  const { t } = useI18n();
   const [recipientText, setRecipientText] = useState(initialOrder?.recipient ?? "");
   const [amountText, setAmountText] = useState(
     initialOrder ? formatUnits(initialOrder.amount, asset.decimals) : "",
@@ -184,9 +187,9 @@ function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Mint tokens</DialogTitle>
+        <DialogTitle>{t("common.mintTokens")}</DialogTitle>
         <DialogDescription>
-          Creates new {asset.symbol} on {ARC_TESTNET.name}.
+          {fill(t("mint.formDesc"), { symbol: asset.symbol, chain: ARC_TESTNET.name })}
         </DialogDescription>
       </DialogHeader>
       <DialogBody>
@@ -204,7 +207,7 @@ function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
         >
           <FieldGroup>
             <Field data-invalid={showErrors && recipient === null}>
-              <FieldLabel htmlFor="recipient">Recipient wallet</FieldLabel>
+              <FieldLabel htmlFor="recipient">{t("common.recipientWallet")}</FieldLabel>
               <Input
                 id="recipient"
                 className="font-mono"
@@ -214,11 +217,11 @@ function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
                 onChange={(event) => setRecipientText(event.target.value.trim())}
               />
               {showErrors && recipient === null && (
-                <FieldError>{INVALID_RECIPIENT_MESSAGE}</FieldError>
+                <FieldError>{t("common.invalidRecipient")}</FieldError>
               )}
             </Field>
             <Field data-invalid={showErrors && amount === null}>
-              <FieldLabel htmlFor="amount">Amount</FieldLabel>
+              <FieldLabel htmlFor="amount">{t("common.amount")}</FieldLabel>
               <Input
                 id="amount"
                 inputMode="decimal"
@@ -229,7 +232,7 @@ function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
               />
               {showErrors && amount === null && (
                 <FieldError>
-                  Enter an amount above zero, with up to {asset.decimals} decimals.
+                  {fill(t("common.amountError"), { decimals: asset.decimals })}
                 </FieldError>
               )}
             </Field>
@@ -238,7 +241,7 @@ function MintForm({ asset, initialOrder, onReview }: MintFormProps) {
       </DialogBody>
       <DialogFooter>
         <Button type="submit" form={MINT_FORM_ID}>
-          Review
+          {t("common.review")}
         </Button>
       </DialogFooter>
     </>
@@ -254,6 +257,7 @@ type MintReviewProps = {
 
 function MintReview({ asset, order, onEdit, onMinted }: MintReviewProps) {
   const { mint } = useAssetStore();
+  const { t } = useI18n();
   const wagmiConfig = useConfig();
   const fee = useQuery({
     queryKey: ["mint-cost", asset.id],
@@ -266,26 +270,26 @@ function MintReview({ asset, order, onEdit, onMinted }: MintReviewProps) {
     onSuccess: (transactionHash) => onMinted({ order, transactionHash }),
   });
   // Once sent, retrying only checks on the mint, so there's nothing to sign.
-  const mintLabel = minting.error instanceof MintSentError ? "Check again" : "Sign and mint";
+  const mintLabel = minting.error instanceof MintSentError ? t("common.checkAgain") : t("mint.signAndMint");
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Review</DialogTitle>
-        <DialogDescription>Check everything before you sign.</DialogDescription>
+        <DialogTitle>{t("common.reviewTitle")}</DialogTitle>
+        <DialogDescription>{t("common.checkBeforeSign")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         <DetailList>
-          <DetailRow label="Network">{ARC_TESTNET.name}</DetailRow>
-          <DetailRow label="Recipient">
+          <DetailRow label={t("common.network")}>{ARC_TESTNET.name}</DetailRow>
+          <DetailRow label={t("common.recipient")}>
             <span className="inline-flex items-center gap-1">
               <span className="font-mono">{shortenHex(order.recipient)}</span>
-              <CopyButton value={order.recipient} label="Copy address" />
+              <CopyButton value={order.recipient} label={t("wallet.copy")} />
             </span>
           </DetailRow>
-          <DetailRow label="Amount">{formatAssetAmount(order.amount, asset)}</DetailRow>
-          <DetailRow label="Kind">Issuer mint. Creates new supply.</DetailRow>
-          <DetailRow label="Estimated fee">
+          <DetailRow label={t("common.amount")}>{formatAssetAmount(order.amount, asset)}</DetailRow>
+          <DetailRow label={t("mint.kind")}>{t("mint.kindValue")}</DetailRow>
+          <DetailRow label={t("mint.estimatedFee")}>
             {fee.data === undefined ? (
               <Spinner />
             ) : (
@@ -299,11 +303,11 @@ function MintReview({ asset, order, onEdit, onMinted }: MintReviewProps) {
       <DialogFooter>
         <Button variant="outline" disabled={minting.isPending} onClick={onEdit}>
           <ArrowLeft data-icon="inline-start" />
-          Edit
+          {t("common.edit")}
         </Button>
         <Button disabled={minting.isPending} onClick={() => minting.mutate()}>
           {minting.isPending && <Spinner data-icon="inline-start" />}
-          {minting.isPending ? "Confirming…" : mintLabel}
+          {minting.isPending ? t("mint.confirming") : mintLabel}
         </Button>
       </DialogFooter>
     </>
@@ -317,22 +321,23 @@ type MintReceiptProps = {
 };
 
 function MintReceipt({ asset, receipt, onMintMore }: MintReceiptProps) {
+  const { t } = useI18n();
   return (
     <>
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2">
           <CheckCircle className="text-success" />
-          Minted
+          {t("mint.minted")}
         </DialogTitle>
       </DialogHeader>
       <DialogBody>
         <DetailList>
-          <DetailRow label="Amount minted">{formatAssetAmount(receipt.order.amount, asset)}</DetailRow>
-          <DetailRow label="Recipient">
+          <DetailRow label={t("mint.amountMinted")}>{formatAssetAmount(receipt.order.amount, asset)}</DetailRow>
+          <DetailRow label={t("common.recipient")}>
             <ExplorerLink href={addressUrl(ARC_TESTNET, receipt.order.recipient)} value={receipt.order.recipient} />
           </DetailRow>
           {hasHoldings(asset) && <MintedHoldings asset={asset} recipient={receipt.order.recipient} />}
-          <DetailRow label="Transaction">
+          <DetailRow label={t("common.transaction")}>
             <ExplorerLink
               href={transactionUrl(ARC_TESTNET, receipt.transactionHash)}
               value={receipt.transactionHash}
@@ -342,8 +347,8 @@ function MintReceipt({ asset, receipt, onMintMore }: MintReceiptProps) {
         {!hasHoldings(asset) && <HoldingsUnreadAlert error={asset.holdingsError} />}
       </DialogBody>
       <DialogFooter>
-        <DialogClose render={<Button variant="outline" />}>Close</DialogClose>
-        <Button onClick={onMintMore}>Mint more</Button>
+        <DialogClose render={<Button variant="outline" />}>{t("common.close")}</DialogClose>
+        <Button onClick={onMintMore}>{t("mint.mintMore")}</Button>
       </DialogFooter>
     </>
   );
@@ -351,14 +356,15 @@ function MintReceipt({ asset, receipt, onMintMore }: MintReceiptProps) {
 
 // The recipient's balance and the supply after the mint, read from the chain.
 function MintedHoldings({ asset, recipient }: { asset: Asset; recipient: Address }) {
+  const { t } = useI18n();
   const arc = findDeployment(asset, ARC_TESTNET.id);
   if (!arc) throw new Error(`${asset.symbol} has no deployment on ${ARC_TESTNET.name}`);
   return (
     <>
-      <DetailRow label={`Recipient's balance on ${ARC_TESTNET.name}`}>
+      <DetailRow label={fill(t("common.recipientBalanceOn"), { chain: ARC_TESTNET.name })}>
         {formatAssetAmount(balanceOf(arc, recipient), asset)}
       </DetailRow>
-      <DetailRow label="Supply on all networks">{formatAssetAmount(supplyOnNetworks(asset), asset)}</DetailRow>
+      <DetailRow label={t("common.supplyAll")}>{formatAssetAmount(supplyOnNetworks(asset), asset)}</DetailRow>
     </>
   );
 }

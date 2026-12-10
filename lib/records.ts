@@ -467,13 +467,39 @@ export async function saveNewAsset({ id, issuer, config, image, crossChainId, sa
 }
 
 // Saved as pending the moment the wallet sends it. Safe to retry with the same step.
+// A step's transaction is checked where it lands. The first step of every network is sent on Arc:
+// the token deploy, or the remote deploy that carries the message. The second, on any other
+// network, is that message's delivery, matched to the first.
+async function verifySetupStep(assetId: string, chainId: ChainId, step: number, transactionHash: Hash) {
+  if (step === 0) {
+    await verifyTransaction({ chainId: ARC_TESTNET.id, hash: transactionHash, kind: "setup" });
+    return;
+  }
+  const { data, error } = await supabase
+    .from("setup_transactions")
+    .select("transaction_hash")
+    .eq("asset_id", assetId)
+    .eq("chain", chainId)
+    .eq("step", 0)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error(`The deployment sent from Arc for ${chainId} isn't saved yet`);
+  await verifyTransaction({
+    chainId,
+    hash: transactionHash,
+    kind: "setup-delivery",
+    originChainId: ARC_TESTNET.id,
+    originHash: toHash(data.transaction_hash),
+  });
+}
+
 export async function saveSentSetupStep(
   assetId: string,
   chainId: ChainId,
   step: number,
   transactionHash: Hash,
 ) {
-  await verifyTransaction({ chainId, hash: transactionHash, kind: "setup" });
+  await verifySetupStep(assetId, chainId, step, transactionHash);
   const { error } = await supabase
     .from("setup_transactions")
     .insert({ asset_id: assetId, chain: chainId, step, transaction_hash: transactionHash });
@@ -489,7 +515,7 @@ export async function saveSetupStepProgress(
   transactionHash: Hash,
   tokenAddress: Address | null,
 ) {
-  await verifyTransaction({ chainId, hash: transactionHash, kind: "setup" });
+  await verifySetupStep(assetId, chainId, step, transactionHash);
   const { data, error } = await supabase
     .from("setup_transactions")
     .update({
@@ -660,14 +686,16 @@ export async function saveTransferProgress(transferId: string, progress: Transfe
     if (progress.sourceTransactionHash && progress.sourceTransactionHash !== transfer.source_transaction_hash) {
       await verifyTransaction({ chainId: transfer.source_chain, hash: progress.sourceTransactionHash, kind: "burn" });
     }
-    if (
-      progress.destinationTransactionHash &&
-      progress.destinationTransactionHash !== transfer.destination_transaction_hash
-    ) {
+    const burn = progress.sourceTransactionHash ?? transfer.source_transaction_hash;
+    if (progress.destinationTransactionHash && progress.destinationTransactionHash !== transfer.destination_transaction_hash) {
+      if (!burn) throw new Error(`Transfer ${transferId} has no burn to match a delivery to`);
+      // Matched to this transfer's own burn, so no other transfer's delivery can close it.
       await verifyTransaction({
         chainId: transfer.destination_chain,
         hash: progress.destinationTransactionHash,
         kind: "delivery",
+        originChainId: transfer.source_chain,
+        originHash: toHash(burn),
       });
     }
   }

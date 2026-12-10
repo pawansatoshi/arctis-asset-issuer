@@ -41,7 +41,21 @@ export type Database = {
           }
         },"public": {
           Tables: {
-            "assets": {
+            "api_rate_limits": {
+                  Row: {
+                    "bucket": string,"hits": number,"window_start": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"hits": number,"window_start": string
+                  }
+                  Update: {
+                    "bucket"?: string,"hits"?: number,"window_start"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"assets": {
                   Row: {
                     "category": Database["public"]['Enums']["rwa_category"] | null,"created_at": string,"cross_chain_id": string,"decimals": number,"description": string,"document_url": string | null,"id": string,"issuer": string,"issuer_name": string | null,"name": string,"salt": string,"symbol": string,"type": Database["public"]['Enums']["asset_type"],"underlying_description": string | null
                   }
@@ -117,14 +131,14 @@ isOneToOne: false
                   ]
                 },"verified_transactions": {
                   Row: {
-                    "chain": Database["public"]['Enums']["chain"],"kind": string,"transaction_hash": string,"verified_at": string,"wallet": string | null
+                    "chain": Database["public"]['Enums']["chain"],"kind": string,"message_nonce": string | null,"origin_chain": Database["public"]['Enums']["chain"] | null,"origin_transaction_hash": string | null,"transaction_hash": string,"verified_at": string,"wallet": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "chain": Database["public"]['Enums']["chain"],"kind": string,"transaction_hash": string,"verified_at"?: string,"wallet"?: string | null
+                    "chain": Database["public"]['Enums']["chain"],"kind": string,"message_nonce"?: string | null,"origin_chain"?: Database["public"]['Enums']["chain"] | null,"origin_transaction_hash"?: string | null,"transaction_hash": string,"verified_at"?: string,"wallet": string
                   }
                   Update: {
-                    "chain"?: Database["public"]['Enums']["chain"],"kind"?: string,"transaction_hash"?: string,"verified_at"?: string,"wallet"?: string | null
+                    "chain"?: Database["public"]['Enums']["chain"],"kind"?: string,"message_nonce"?: string | null,"origin_chain"?: Database["public"]['Enums']["chain"] | null,"origin_transaction_hash"?: string | null,"transaction_hash"?: string,"verified_at"?: string,"wallet"?: string
                   }
                   Relationships: [
                     
@@ -135,7 +149,10 @@ isOneToOne: false
             [_ in never]: never
           }
           Functions: {
-            "in_flight_transfer_totals":
+            "hit_rate_limit":
+{ Args: { "p_bucket": string,"p_limit": number,"p_window_seconds": number }; Returns: boolean
+                           },
+"in_flight_transfer_totals":
 { Args: { "asset_ids": (string)[] }; Returns: {
               "amount": string,"asset_id": string
             }[]

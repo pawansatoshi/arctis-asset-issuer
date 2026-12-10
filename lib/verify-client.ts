@@ -40,6 +40,9 @@ type VerifyRequest = {
   kind: VerifyKind;
   // Mints only: the asset whose token the transaction must have called.
   assetId?: string;
+  // Deliveries only: the transaction that sent the message, which the delivery must match.
+  originChainId?: ChainId;
+  originHash?: Hash;
 };
 
 export async function verifyTransaction(request: VerifyRequest) {
