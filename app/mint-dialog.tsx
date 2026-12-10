@@ -48,6 +48,8 @@ import {
   shortenHex,
 } from "@/lib/format";
 import { estimateMintCost, MintSentError } from "@/lib/cctp/mint";
+import { DEFAULT_RATE_LIMIT_WHOLE_TOKENS } from "@/lib/cctp/config";
+import { clearIntent, expectedSupply, type MintIntent } from "@/lib/initial-mint";
 import { useAssetStore, type MintOrder } from "./asset-store";
 import { CopyButton } from "./copy-button";
 import { DetailList, DetailRow } from "./details";
@@ -75,11 +77,22 @@ type MintDialogProps = {
   asset: ListedAsset;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // The mint chosen in the launch wizard. The dialog opens on its review, with that exact
+  // operation, and still waits for the wallet confirmation.
+  intent?: MintIntent | null;
 };
 
+function stepFor(asset: ListedAsset, intent: MintIntent | null | undefined): Step {
+  if (!intent || intent.assetId !== asset.id) return FORM_STEP;
+  return {
+    name: "review",
+    order: { id: intent.operationId, assetId: asset.id, recipient: intent.recipient, amount: BigInt(intent.amount) },
+  };
+}
+
 // Closing keeps the form, so a stray click outside loses nothing. After a mint, the next one starts fresh.
-export function MintDialog({ asset, open, onOpenChange }: MintDialogProps) {
-  const [step, setStep] = useState(FORM_STEP);
+export function MintDialog({ asset, open, onOpenChange, intent }: MintDialogProps) {
+  const [step, setStep] = useState<Step>(() => stepFor(asset, intent));
 
   return (
     <Dialog
@@ -123,7 +136,11 @@ function MintSteps({ asset, step, onStepChange }: MintStepsProps) {
         asset={asset}
         order={step.order}
         onEdit={() => onStepChange({ name: "form", order: step.order })}
-        onMinted={(receipt) => onStepChange({ name: "done", receipt })}
+        onMinted={(receipt) => {
+          // Sent and recorded: the wizard's choice has been carried out.
+          clearIntent(asset.id);
+          onStepChange({ name: "done", receipt });
+        }}
       />
     );
   }
@@ -265,6 +282,8 @@ function MintReview({ asset, order, onEdit, onMinted }: MintReviewProps) {
     // Shown inline, so a failed estimate doesn't replace the page.
     throwOnError: false,
   });
+  // The supply on Arc, which is where the issuer mints, as it stands before this mint.
+  const arcSupply = hasHoldings(asset) ? (findDeployment(asset, ARC_TESTNET.id)?.supply ?? null) : null;
   const minting = useMutation({
     mutationFn: () => mint(order),
     onSuccess: (transactionHash) => onMinted({ order, transactionHash }),
@@ -289,6 +308,18 @@ function MintReview({ asset, order, onEdit, onMinted }: MintReviewProps) {
           </DetailRow>
           <DetailRow label={t("common.amount")}>{formatAssetAmount(order.amount, asset)}</DetailRow>
           <DetailRow label={t("mint.kind")}>{t("mint.kindValue")}</DetailRow>
+          {hasHoldings(asset) && arcSupply !== null && (
+            <>
+              <DetailRow label={t("mint.currentSupply")}>{formatAssetAmount(arcSupply, asset)}</DetailRow>
+              <DetailRow label={t("mint.supplyAfter")}>
+                {formatAssetAmount(expectedSupply(arcSupply, order.amount), asset)}
+              </DetailRow>
+            </>
+          )}
+          <DetailRow label={t("mint.rateLimit")}>
+            {fill(t("mint.rateLimitValue"), { limit: DEFAULT_RATE_LIMIT_WHOLE_TOKENS.toLocaleString("en-US") })}
+          </DetailRow>
+          <DetailRow label={t("mint.noMax")}>{t("mint.noMaxValue")}</DetailRow>
           <DetailRow label={t("mint.estimatedFee")}>
             {fee.data === undefined ? (
               <Spinner />

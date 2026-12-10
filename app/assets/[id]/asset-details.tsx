@@ -49,6 +49,7 @@ import { assetTypeLabel, fill } from "../../i18n-labels";
 import { HoldingsUnreadAlert } from "../../error-alert";
 import { LoadingSkeleton } from "../../loading-skeleton";
 import { MintingPermissions } from "../../minting-permissions";
+import { InitialMintStep } from "../../initial-mint-step";
 import { MintDialog } from "../../mint-dialog";
 import { RealWorldDetailsList } from "../../real-world-details";
 import { SetupProgress } from "../../setup-progress";
@@ -93,6 +94,7 @@ export function AssetDetails({ assetId }: { assetId: string }) {
         )}
       </AssetHeader>
       <MintDialog asset={asset} open={minting} onOpenChange={setMinting} />
+      {complete && isIssuer && <InitialMintStep assetId={asset.id} />}
       {hasHoldings(asset) && <TransferDialog asset={asset} open={transferring} onOpenChange={setTransferring} />}
 
       <div className="grid gap-6 md:grid-cols-2">
