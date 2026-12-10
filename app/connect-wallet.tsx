@@ -44,6 +44,7 @@ import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components
 import { Spinner } from "@/components/ui/spinner";
 import { shortenHex } from "@/lib/format";
 import { ErrorAlert } from "./error-alert";
+import { useI18n } from "./i18n";
 import { useWallet } from "./wallet";
 
 const WALLET_DOWNLOAD_URL = "https://metamask.io/download";
@@ -61,6 +62,7 @@ type ConnectWalletButtonProps = Omit<React.ComponentProps<typeof Button>, "onCli
 // Connects a browser wallet, then signs in with it. Reads "Sign in" when the wallet is connected but not signed in.
 export function ConnectWalletButton(props: ConnectWalletButtonProps) {
   const { status, connect, signIn, disconnect } = useWallet();
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   // One mutation for every step, so the latest error stays shown even when the step changes,
   // as when connecting works but signing is declined.
@@ -84,7 +86,7 @@ export function ConnectWalletButton(props: ConnectWalletButtonProps) {
         }}
       >
         {status === "loading" ? <Spinner data-icon="inline-start" /> : <Wallet data-icon="inline-start" />}
-        {status === "signed-out" ? "Sign in" : "Connect wallet"}
+        {status === "signed-out" ? t("wallet.signIn") : t("wallet.connect")}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
@@ -100,16 +102,15 @@ export function ConnectWalletButton(props: ConnectWalletButtonProps) {
 }
 
 function ChooseWalletStep({ walletAction }: StepProps) {
+  const { t } = useI18n();
   const connectors = useConnectors();
   const { isPending, variables } = walletAction;
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Connect a wallet</DialogTitle>
-        <DialogDescription>
-          Pick a browser wallet, then sign a message to prove it&apos;s yours. {SIGNATURE_IS_FREE}
-        </DialogDescription>
+        <DialogTitle>{t("wallet.chooseTitle")}</DialogTitle>
+        <DialogDescription>{t("wallet.chooseBody")}</DialogDescription>
       </DialogHeader>
       <DialogBody>
         {connectors.length === 0 ? (
@@ -128,7 +129,7 @@ function ChooseWalletStep({ walletAction }: StepProps) {
           </ItemGroup>
         )}
         {isPending && (
-          <p className="text-muted-foreground">Check your wallet to connect and sign.</p>
+          <p className="text-muted-foreground">{t("wallet.checkWallet")}</p>
         )}
         {walletAction.error && <ErrorAlert error={walletAction.error} />}
       </DialogBody>
@@ -163,19 +164,29 @@ function WalletOption({ connector, pending, disabled, onSelect }: WalletOptionPr
   );
 }
 
+// Mobile browsers such as Chrome on Android have no wallet extension, so the way in is a wallet's
+// own browser: MetaMask's app opens this page through its deep link, and Brave injects its own wallet.
 function NoWalletFound() {
+  const { t } = useI18n();
+  const metamaskLink =
+    typeof window === "undefined"
+      ? WALLET_DOWNLOAD_URL
+      : `https://metamask.app.link/dapp/${window.location.host}${window.location.pathname}`;
   return (
     <Empty className="border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
           <Wallet />
         </EmptyMedia>
-        <EmptyTitle>No browser wallet found</EmptyTitle>
-        <EmptyDescription>
-          Install one, such as <a href={WALLET_DOWNLOAD_URL} target="_blank" rel="noreferrer">MetaMask</a>,
-          then reload this page.
-        </EmptyDescription>
+        <EmptyTitle>{t("wallet.noneTitle")}</EmptyTitle>
+        <EmptyDescription>{t("wallet.noneBody")}</EmptyDescription>
       </EmptyHeader>
+      <div className="flex flex-wrap justify-center gap-2">
+        <Button render={<a href={metamaskLink} />}>{t("wallet.openMetaMask")}</Button>
+        <Button variant="outline" render={<a href={WALLET_DOWNLOAD_URL} target="_blank" rel="noreferrer" />}>
+          MetaMask
+        </Button>
+      </div>
     </Empty>
   );
 }

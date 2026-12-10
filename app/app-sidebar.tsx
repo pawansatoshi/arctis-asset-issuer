@@ -18,7 +18,6 @@
 
 "use client";
 
-import { Coins } from "iconoir-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -33,10 +32,12 @@ import {
   useSidebar,
 } from "@/components/ui/sidebar";
 import { APP_NAME } from "./constants";
+import { useI18n } from "./i18n";
 import { isActivePath, MY_ASSETS_PATH, NAV_ITEMS } from "./nav-items";
 
 export function AppSidebar() {
   const pathname = usePathname();
+  const { t } = useI18n();
   const { setOpenMobile } = useSidebar();
   // On mobile the sidebar covers the page, so following a link closes it.
   const closeOnMobile = () => setOpenMobile(false);
@@ -52,7 +53,8 @@ export function AppSidebar() {
               render={<Link href={MY_ASSETS_PATH} onClick={closeOnMobile} />}
             >
               <div className="flex aspect-square size-8 items-center justify-center rounded-lg bg-sidebar-primary text-sidebar-primary-foreground">
-                <Coins />
+                {/* eslint-disable-next-line @next/next/no-img-element -- a small static SVG. */}
+                <img src="/arctis-logo.svg" alt="" className="size-8 rounded-lg" />
               </div>
               <span className="headline text-lg">{APP_NAME}</span>
             </SidebarMenuButton>
@@ -66,11 +68,11 @@ export function AppSidebar() {
               <SidebarMenuItem key={item.href}>
                 <SidebarMenuButton
                   isActive={isActivePath(pathname, item.href)}
-                  tooltip={item.label}
+                  tooltip={t(item.label)}
                   render={<Link href={item.href} onClick={closeOnMobile} />}
                 >
                   <item.icon />
-                  <span>{item.label}</span>
+                  <span>{t(item.label)}</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}

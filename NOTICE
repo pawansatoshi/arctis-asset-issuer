@@ -1,0 +1,13 @@
+Arctis Asset Issuer
+Copyright 2026 pawansatoshi
+
+This project is a modified version of "arc-asset-issuer",
+Copyright 2026 Circle Internet Group, Inc., licensed under the Apache License, Version 2.0.
+Upstream: https://github.com/circlefin/arc-asset-issuer
+
+Changes from upstream (Apache-2.0 section 4(b)): Arctis branding and palette, English and Hindi
+interface text, light and dark theme toggle, network map, testnet disclaimer and footer, a server
+route that verifies transaction hashes onchain before they are recorded, and a database migration
+(supabase/migrations/20261210120000_verified_transactions.sql) that enforces it.
+
+Arctis is an independent testnet demonstration. It is not an official Circle product.

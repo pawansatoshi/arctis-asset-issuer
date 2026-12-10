@@ -115,6 +115,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"verified_transactions": {
+                  Row: {
+                    "chain": Database["public"]['Enums']["chain"],"kind": string,"transaction_hash": string,"verified_at": string,"wallet": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "chain": Database["public"]['Enums']["chain"],"kind": string,"transaction_hash": string,"verified_at"?: string,"wallet"?: string | null
+                  }
+                  Update: {
+                    "chain"?: Database["public"]['Enums']["chain"],"kind"?: string,"transaction_hash"?: string,"verified_at"?: string,"wallet"?: string | null
+                  }
+                  Relationships: [
+                    
+                  ]
                 }
           }
           Views: {

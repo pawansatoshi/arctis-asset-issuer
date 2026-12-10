@@ -44,6 +44,7 @@ import { IN_FLIGHT_STATES, readHoldings } from "./cctp/holdings";
 import { ARC_TESTNET, DESTINATION_CHAINS, type ChainId } from "./chains";
 import type { Database } from "./database.types";
 import { supabase } from "./supabase";
+import { verifyTransaction } from "./verify-client";
 import { wagmiConfig } from "./wagmi";
 
 const ASSET_IMAGES_BUCKET = "asset-images";
@@ -472,6 +473,7 @@ export async function saveSentSetupStep(
   step: number,
   transactionHash: Hash,
 ) {
+  await verifyTransaction({ chainId, hash: transactionHash, kind: "setup" });
   const { error } = await supabase
     .from("setup_transactions")
     .insert({ asset_id: assetId, chain: chainId, step, transaction_hash: transactionHash });
@@ -487,6 +489,7 @@ export async function saveSetupStepProgress(
   transactionHash: Hash,
   tokenAddress: Address | null,
 ) {
+  await verifyTransaction({ chainId, hash: transactionHash, kind: "setup" });
   const { data, error } = await supabase
     .from("setup_transactions")
     .update({
@@ -525,6 +528,12 @@ export async function fetchMint(mintId: string) {
 
 // Saved as pending the moment the wallet sends it. Safe to retry with the same mint ID.
 export async function saveSentMint(mint: NewIssuerMint) {
+  await verifyTransaction({
+    chainId: ARC_TESTNET.id,
+    hash: mint.transactionHash,
+    kind: "mint",
+    assetId: mint.assetId,
+  });
   const { error } = await supabase.rpc("record_issuer_mint", {
     id: mint.id,
     asset_id: mint.assetId,
@@ -548,6 +557,19 @@ type NewTransfer = {
 
 // The database only lets a pending mint end, and a reverted one be sent again.
 export async function saveMintProgress(mintId: string, state: MintState, transactionHash: Hash) {
+  const { data: mint, error: mintError } = await supabase
+    .from("issuer_mints")
+    .select("asset_id")
+    .eq("id", mintId)
+    .maybeSingle();
+  if (mintError) throw mintError;
+  if (!mint) throw new Error(`Only the issuer can update mint ${mintId}`);
+  await verifyTransaction({
+    chainId: ARC_TESTNET.id,
+    hash: transactionHash,
+    kind: "mint",
+    assetId: mint.asset_id,
+  });
   const { data, error } = await supabase
     .from("issuer_mints")
     .update({ state, transaction_hash: transactionHash })
@@ -626,6 +648,29 @@ export async function fetchInFlightTransfersBy(sender: Address) {
 
 // The database only lets a transfer move forward, and never rewrites a recorded burn or mint.
 export async function saveTransferProgress(transferId: string, progress: TransferProgress) {
+  if (progress.sourceTransactionHash || progress.destinationTransactionHash) {
+    const { data: transfer, error: readError } = await supabase
+      .from("transfers")
+      .select("source_chain, destination_chain, source_transaction_hash, destination_transaction_hash")
+      .eq("id", transferId)
+      .maybeSingle();
+    if (readError) throw readError;
+    if (!transfer) throw new Error(`Only the sender can update transfer ${transferId}`);
+    // Only a hash the row doesn't hold yet needs checking. The database repeats the rule.
+    if (progress.sourceTransactionHash && progress.sourceTransactionHash !== transfer.source_transaction_hash) {
+      await verifyTransaction({ chainId: transfer.source_chain, hash: progress.sourceTransactionHash, kind: "burn" });
+    }
+    if (
+      progress.destinationTransactionHash &&
+      progress.destinationTransactionHash !== transfer.destination_transaction_hash
+    ) {
+      await verifyTransaction({
+        chainId: transfer.destination_chain,
+        hash: progress.destinationTransactionHash,
+        kind: "delivery",
+      });
+    }
+  }
   const { data, error } = await supabase
     .from("transfers")
     .update({

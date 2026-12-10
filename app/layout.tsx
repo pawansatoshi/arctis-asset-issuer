@@ -23,6 +23,8 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./app-sidebar";
 import { AssetStoreProvider } from "./asset-store";
+import { I18nProvider } from "./i18n";
+import { SiteFooter, TestnetBanner } from "./site-footer";
 import { APP_NAME, DARK_THEME } from "./constants";
 import { Providers } from "./providers";
 import { SiteHeader } from "./site-header";
@@ -44,7 +46,9 @@ const spaceMono = Space_Mono({
 export const metadata: Metadata = {
   title: APP_NAME,
   description:
-    "Launch a community or real-world asset token on Arc, mint it, and move it across chains with CCTP.",
+    "An independent testnet demo: launch a community or real-world asset token on Arc, mint it, and move it across chains with CCTP. Not an official Circle product.",
+  applicationName: APP_NAME,
+  icons: { icon: "/arctis-logo.svg" },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
@@ -59,9 +63,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <ThemeProvider
           attribute="class"
           defaultTheme={DARK_THEME}
-          enableSystem={false}
+          enableSystem
           disableTransitionOnChange
         >
+          <I18nProvider>
           <TooltipProvider>
             <Providers>
               <WalletProvider>
@@ -71,15 +76,18 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <SidebarInset>
                       <SiteHeader />
                       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+                        <TestnetBanner />
                         <UnsavedMintAlert />
                         {children}
                       </div>
+                      <SiteFooter />
                     </SidebarInset>
                   </SidebarProvider>
                 </AssetStoreProvider>
               </WalletProvider>
             </Providers>
           </TooltipProvider>
+          </I18nProvider>
         </ThemeProvider>
       </body>
     </html>

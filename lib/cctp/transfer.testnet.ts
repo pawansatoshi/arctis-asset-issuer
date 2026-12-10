@@ -31,6 +31,7 @@ import { packAddress } from "./encoding";
 import { readHoldings } from "./holdings";
 import { createIris } from "./iris";
 import { mintOnce, sendIssuerMint } from "./mint";
+import { sleep } from "./delivery";
 import { advanceTransfer, sendTransfer, TransferSentError, type TransferOrder } from "./transfer";
 import {
   account,
@@ -57,6 +58,21 @@ const ROUND_TRIP_TIMEOUT_MS = 75 * 60 * 1000;
 const RESUME_TIMEOUT_MS = 30 * 60 * 1000;
 
 const iris = createIris();
+
+// A public RPC can answer from a node a block behind the one that confirmed the approval. The app
+// then asks the sender to try again, having burned nothing, so the test does exactly that.
+async function sendWithRetry(...args: Parameters<typeof sendTransfer>) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await sendTransfer(...args);
+    } catch (error) {
+      const stale = error instanceof Error && /hasn't caught up with your approval yet/.test(error.message);
+      if (!stale || attempt >= 5) throw error;
+      log(`approval not visible yet, retrying (${attempt})`);
+      await sleep(5_000);
+    }
+  }
+}
 
 function log(line: string) {
   console.log(`[testnet] ${line}`);
@@ -140,12 +156,12 @@ describe.each(testnetDestinations())("between Arc Testnet and $name", (destinati
     const transfers = memoryTransfers();
 
     const outbound = orderFor(asset, ARC_TESTNET, destination, tokens(250), account.address);
-    const outboundBurn = await sendTransfer(outbound, asset, wagmiConfig, iris, transfers.recordsFor(outbound));
+    const outboundBurn = await sendWithRetry(outbound, asset, wagmiConfig, iris, transfers.recordsFor(outbound));
     log(`burn ${explorerLink(ARC_TESTNET, outboundBurn)}`);
     await deliver(transfers, outbound, asset, ARC_TESTNET, destination);
 
     const inbound = orderFor(asset, destination, ARC_TESTNET, tokens(100), account.address);
-    const inboundBurn = await sendTransfer(inbound, asset, wagmiConfig, iris, transfers.recordsFor(inbound));
+    const inboundBurn = await sendWithRetry(inbound, asset, wagmiConfig, iris, transfers.recordsFor(inbound));
     log(`burn ${explorerLink(destination, inboundBurn)}`);
     await deliver(transfers, inbound, asset, destination, ARC_TESTNET);
 

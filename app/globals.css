@@ -78,20 +78,21 @@
     --radius-4xl: calc(var(--radius) * 2.6);
 }
 
-/* Arc brand palette, from the Arc Brand Guidelines. */
+/* Arctis palette: deep ocean navy with aurora teal and mint. Variable names are kept from the
+   upstream sample so every component picks the new colours up. */
 :root {
-    --protocol-navy: #1b3158;
-    --validator-blue: #2f578c;
-    --cipher-violet: #412c5c;
-    --quantum-plum: #664c88;
-    --consensus-mauve: #908290;
-    --hash-cloud: #ddd6dd;
-    --blockstream-gold: #e9a13f;
-    --token-sand: #ffcc6f;
-    --sky-sync: #acc6e9;
-    --static-ether: #d5e0e7;
-    --burnt-block: #702718;
-    --miner-clay: #c0827a;
+    --protocol-navy: #0a2540;
+    --validator-blue: #0d7a8a;
+    --cipher-violet: #23305f;
+    --quantum-plum: #5b6bd6;
+    --consensus-mauve: #7d8b9a;
+    --hash-cloud: #d9e4ea;
+    --blockstream-gold: #f0b429;
+    --token-sand: #ffd97a;
+    --sky-sync: #7fe0d4;
+    --static-ether: #e6f0f4;
+    --burnt-block: #8a2a1b;
+    --miner-clay: #d98a7e;
 }
 
 /* Lightness shifts on brand hues keep text at WCAG AA contrast, as the guidelines require. */

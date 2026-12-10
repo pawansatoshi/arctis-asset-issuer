@@ -1,4 +1,28 @@
-# Arc Asset Issuer
+# Arctis Asset Issuer
+
+An independent, mobile-first testnet demo for launching a token on Arc Testnet and moving it across networks with Circle CCTP. Built with [Arc Studio](https://studio.arc.io).
+
+> **Not an official Circle product.** Arctis is a modified fork of the Apache-2.0 sample [circlefin/arc-asset-issuer](https://github.com/circlefin/arc-asset-issuer) (see [NOTICE](NOTICE) and [LICENSE](LICENSE)). It runs on test networks only. Tokens have no real value. Do not use mainnet or real funds.
+
+Powered by Arc and Circle CCTP. Source: [pawansatoshi/arctis-asset-issuer](https://github.com/pawansatoshi/arctis-asset-issuer). Author: [@pawansatoshi](https://github.com/pawansatoshi).
+
+## What Arctis adds to the upstream sample
+
+- Arctis branding, palette and logo, with light and dark themes.
+- English and Hindi interface (the shell, wallet dialogs, banner, footer and network page are translated; the longer asset and transfer dialogs are still English).
+- A network map page with all seven networks. Only Arc Testnet and Ethereum Sepolia are marked verified. The other five are marked experimental.
+- Android help: if no wallet is injected, the connect dialog offers an "Open in MetaMask app" link. Brave on Android and the MetaMask in-app browser inject wallets themselves.
+- **Server-side verification of transaction hashes.** The browser asks `/api/verify-transaction` to look a hash up onchain (right chain, sent by the signed-in wallet, to a CCTP contract or the asset's own token). Only then can the database record it. A database migration refuses any hash that was not verified. This closes the upstream "transfer records are not verified onchain" limitation for new records.
+- A CI workflow (`.github/workflows/ci.yml`) running lint, type check, unit tests and a production build.
+
+## Run it locally
+
+See "Getting Started" below. Arctis also needs one extra server-only variable when `NEXT_PUBLIC_SUPABASE_URL` is relative: `SUPABASE_URL`.
+
+---
+
+# Upstream README (circlefin/arc-asset-issuer)
+
 
 Launch and manage a token on Arc Testnet, then transfer it to other test networks with [CCTP for non-USDC assets](https://developers.circle.com/cctp/expanded-assets). Tokens use CCTP's [native token deployment](https://developers.circle.com/cctp/expanded-assets/quickstarts/deploy-native-crosschain-token): the issuer pays in USDC on Arc to launch the token and to deploy it on other networks. This [Next.js](https://nextjs.org/docs) sample uses [Supabase](https://supabase.com/docs) and a browser wallet to demonstrate token deployment, minting, and cross-chain transfers. Choose a community token or a real-world asset demo token.
 
@@ -132,7 +156,8 @@ TESTNET_DESTINATIONS=
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Public | Local Supabase API URL (from `npm run db:status`). |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public | Local Supabase publishable key (from `npm run db:status`). |
-| `SUPABASE_SECRET_KEY` | Server-side | Local Supabase secret key for privileged writes (from `npm run db:status`). |
+| `SUPABASE_SECRET_KEY` | Server-side | Supabase secret key, used only by the verification route. Never expose it to the browser or commit it. |
+| `SUPABASE_URL` | Server-side, optional | Absolute Supabase URL for the server when `NEXT_PUBLIC_SUPABASE_URL` is relative. |
 | `NEXT_PUBLIC_RPC_<CHAIN>` | Public, optional | RPC URL that replaces a chain's default one: `NEXT_PUBLIC_RPC_ARC_TESTNET`, `_ETHEREUM_SEPOLIA`, `_AVALANCHE_FUJI`, `_OP_SEPOLIA`, `_ARBITRUM_SEPOLIA`, `_BASE_SEPOLIA` or `_POLYGON_AMOY`. Leave unset to use the default. An override must support the event query windows in [lib/chains.ts](lib/chains.ts): 10,000 blocks on Arc, 200 on Base, 100 on Avalanche and Polygon, and 1,000 on the other networks. Browsers send requests to it, so don't put an API key you need to keep private in the URL. |
 | `DEV_PRIVATE_KEY` | Tests only | Private key of a throwaway wallet funded with [Arc Testnet USDC](https://faucet.circle.com), used by `npm run test:testnet` to launch real tokens. The transfer tests also need each destination's gas token. Never read by the app. |
 | `TESTNET_DESTINATIONS` | Tests only, optional | Comma-separated chain IDs from [Networks](#networks) that the transfer tests send to and back from, such as `ethereum-sepolia,base-sepolia`. Defaults to `ethereum-sepolia`. |
@@ -187,7 +212,7 @@ See [SECURITY.md](SECURITY.md) for vulnerability reporting guidelines. Please re
 
 ## Known Testnet Limitations
 
-- **Transfer records are not verified onchain.** A signed-in wallet can save inaccurate transaction hashes. This can create fake activity or block another user's transfer record by claiming its hash first. It does not give access to that user's funds. More than 100 recorded holders causes the asset page's supply and balances to show an error. A production version needs server-side verification of transaction hashes.
+- **Transfer records are verified onchain (Arctis change).** The server checks every hash before the database records it, so a wallet cannot save a hash it did not send or claim another wallet's. Two limits remain: a forwarded delivery (sent by Circle's forwarder, not the wallet) is checked only for success and a CCTP message-transmitter log, not matched to a specific burn, and the verification route has no rate limit of its own. More than 100 recorded holders still causes the asset page's supply and balances to show an error.
 - **Supply in transit comes from saved transfers.** The asset page's supply is read from the chains, so it leaves out tokens burned on one network and not yet minted on the other. It shows those separately, counted from transfers saved in this app. A transfer made outside the app isn't counted there, and because records aren't verified, an inaccurate record can change that figure, but not the supply.
 - **Five destination networks are untested for native deployment.** See [Networks](#networks).
 - **Assets from earlier versions are deleted.** Earlier versions deployed their own token contract. The migration `20261120120000_native_token_deployment.sql` deletes those assets, with their mints and transfers, since the app can no longer manage them.

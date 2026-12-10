@@ -16,21 +16,24 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { Activity, ViewGrid } from "iconoir-react";
+import { Activity, Globe, ViewGrid } from "iconoir-react";
 import type { Icon } from "@/lib/icon";
+import type { MessageKey } from "./messages-en";
 
 export const MY_ASSETS_PATH = "/";
 export const ACTIVITY_PATH = "/activity";
+export const NETWORKS_PATH = "/networks";
 
 export function assetPath(assetId: string) {
   return `/assets/${assetId}`;
 }
 
-export type NavItem = { label: string; href: string; icon: Icon };
+export type NavItem = { label: MessageKey; href: string; icon: Icon };
 
 export const NAV_ITEMS: NavItem[] = [
-  { label: "My assets", href: MY_ASSETS_PATH, icon: ViewGrid },
-  { label: "Activity", href: ACTIVITY_PATH, icon: Activity },
+  { label: "nav.assets", href: MY_ASSETS_PATH, icon: ViewGrid },
+  { label: "nav.activity", href: ACTIVITY_PATH, icon: Activity },
+  { label: "nav.networks", href: NETWORKS_PATH, icon: Globe },
 ];
 
 // My assets also owns each asset's pages.

@@ -16,6 +16,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-export const APP_NAME = "Arc Asset Issuer";
+export const APP_NAME = "Arctis Asset Issuer";
+
+// An independent testnet demonstration, built on the open-source circlefin/arc-asset-issuer sample.
+export const UPSTREAM_REPO_URL = "https://github.com/circlefin/arc-asset-issuer";
+export const GITHUB_PROFILE_URL = "https://github.com/pawansatoshi";
+export const SOURCE_REPO_URL = "https://github.com/pawansatoshi/arctis-asset-issuer";
+export const ARC_URL = "https://arc.io";
+export const CCTP_DOCS_URL = "https://developers.circle.com/cctp/expanded-assets";
 
 export const DARK_THEME = "dark";

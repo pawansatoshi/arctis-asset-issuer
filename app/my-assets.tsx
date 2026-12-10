@@ -44,6 +44,7 @@ import { AssetAvatar } from "./asset-avatar";
 import { AssetBadges } from "./asset-badges";
 import { useIssuedAssets } from "./asset-store";
 import { CreateAssetDialog } from "./create-asset";
+import { useI18n } from "./i18n";
 import { LoadingSkeleton } from "./loading-skeleton";
 import { assetPath } from "./nav-items";
 import { PageHeader } from "./page-header";
@@ -51,22 +52,24 @@ import { useWallet } from "./wallet";
 import { WalletRequired } from "./wallet-required";
 
 function CreateAssetButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
   return (
     <Button onClick={onClick}>
       <Plus data-icon="inline-start" />
-      Create asset
+      {t("assets.create")}
     </Button>
   );
 }
 
 export function MyAssets() {
   const { address } = useWallet();
+  const { t } = useI18n();
   const [creating, setCreating] = useState(false);
   const startCreating = () => setCreating(true);
 
   return (
     <>
-      <PageHeader title="My assets" description="Assets you launched, and how far their setup got.">
+      <PageHeader title={t("assets.title")} description={t("assets.description")}>
         {address && <CreateAssetButton onClick={startCreating} />}
       </PageHeader>
       {address ? (

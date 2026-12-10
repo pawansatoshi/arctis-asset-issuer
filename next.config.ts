@@ -18,6 +18,11 @@
 
 import type { NextConfig } from "next";
 
-const nextConfig: NextConfig = {};
+const nextConfig: NextConfig = {
+  // Lets the Arc Studio preview (a proxied *.preview.studio.arc.io host) load dev assets and HMR.
+  allowedDevOrigins: ["*.preview.studio.arc.io", "localhost", "127.0.0.1"],
+  // Silences the workspace-root warning when this app sits inside another project.
+  turbopack: { root: process.cwd() },
+};
 
 export default nextConfig;

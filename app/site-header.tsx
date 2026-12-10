@@ -31,6 +31,8 @@ import {
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { shortenHex } from "@/lib/format";
 import { ConnectWalletButton } from "./connect-wallet";
+import { LanguageToggle, useI18n } from "./i18n";
+import { ThemeToggle } from "./site-footer";
 import { useWallet } from "./wallet";
 
 const COPIED_LABEL_MS = 2000;
@@ -39,7 +41,9 @@ export function SiteHeader() {
   return (
     <header className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b bg-background px-4">
       <SidebarTrigger />
-      <div className="ml-auto">
+      <div className="ml-auto flex items-center gap-1">
+        <LanguageToggle />
+        <ThemeToggle />
         <WalletButton />
       </div>
     </header>
@@ -48,6 +52,7 @@ export function SiteHeader() {
 
 function WalletButton() {
   const { address, disconnect } = useWallet();
+  const { t } = useI18n();
   // Thrown in render, so a failed sign-out reaches the error page instead of vanishing.
   const disconnecting = useMutation({ mutationFn: disconnect, throwOnError: true });
   const [copied, setCopied] = useState(false);
@@ -74,11 +79,11 @@ function WalletButton() {
           }}
         >
           {copied ? <Check /> : <Copy />}
-          {copied ? "Copied" : "Copy address"}
+          {copied ? t("wallet.copied") : t("wallet.copy")}
         </DropdownMenuItem>
         <DropdownMenuItem disabled={disconnecting.isPending} onClick={() => disconnecting.mutate()}>
           <LogOut />
-          Disconnect
+          {t("wallet.disconnect")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

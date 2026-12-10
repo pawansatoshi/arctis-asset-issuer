@@ -30,4 +30,10 @@ if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
 }
 
 // Reads are public. Writes carry the session from signing in with a wallet.
-export const supabase = createClient<Database>(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+// A relative URL such as "/supabase" is resolved against the page's own origin, so a preview that
+// proxies Supabase through the app's port works without a second public address.
+const resolvedUrl = SUPABASE_URL.startsWith("/")
+  ? `${typeof window === "undefined" ? "http://localhost:3000" : window.location.origin}${SUPABASE_URL}`
+  : SUPABASE_URL;
+
+export const supabase = createClient<Database>(resolvedUrl, SUPABASE_PUBLISHABLE_KEY);
