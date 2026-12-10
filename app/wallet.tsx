@@ -19,21 +19,18 @@
 "use client";
 
 import type { Session } from "@supabase/supabase-js";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { getAddress, isAddressEqual, type Address } from "viem";
 import { createSiweMessage, generateSiweNonce } from "viem/siwe";
-import {
-  useConnect,
-  useConnection,
-  useDisconnect,
-  useSignMessage,
-  type Connector,
-} from "wagmi";
+import { useConnection, useDisconnect, useSignMessage, useSwitchChain } from "wagmi";
+import { ARC_TESTNET } from "@/lib/chains";
 import { supabase } from "@/lib/supabase";
 import { APP_NAME } from "./constants";
 
 const SIGN_IN_STATEMENT = `Sign in to ${APP_NAME} to save your assets and their progress.`;
 const SIWE_VERSION = "1";
+// How long a session outlives a wallet that is not connected, covering the reconnect on page load.
+const WALLET_GONE_GRACE_MS = 4_000;
 // How Supabase names a wallet sign-in, followed by the address.
 const WALLET_IDENTITY_PREFIX = "web3:ethereum:";
 
@@ -51,7 +48,6 @@ type WalletContextValue = {
   address: Address | null;
   // The wallet's current account, signed in or not.
   connectedAddress: Address | null;
-  connect: (connector: Connector) => Promise<void>;
   signIn: () => Promise<void>;
   disconnect: () => Promise<void>;
 };
@@ -81,7 +77,7 @@ function useSession() {
 export function WalletProvider({ children }: { children: React.ReactNode }) {
   const connection = useConnection();
   const session = useSession();
-  const { mutateAsync: connectWallet } = useConnect();
+  const { mutateAsync: switchNetwork } = useSwitchChain();
   const { mutateAsync: disconnectWallet } = useDisconnect();
   const { mutateAsync: signMessage } = useSignMessage();
   const signedInAs = session === undefined ? null : sessionWallet(session);
@@ -115,15 +111,49 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     if (error) throw error;
   }
 
+  // A Supabase session belongs to one wallet. When another account is chosen in the wallet, or the
+  // wallet is disconnected, the old session is ended, so the new account never inherits it. On a
+  // page load the wallet takes a moment to reconnect, so a missing wallet only counts after it
+  // has stayed gone for a few seconds, which keeps a refresh signed in.
+  const latestStatus = useRef(connection.status);
+  useEffect(() => {
+    latestStatus.current = connection.status;
+  }, [connection.status]);
+  useEffect(() => {
+    if (!signedInAs) return;
+    if (connection.status === "connected" && !isAddressEqual(signedInAs, connection.address)) {
+      void supabase.auth.signOut({ scope: "local" });
+      return;
+    }
+    if (connection.status !== "disconnected") return;
+    const timer = setTimeout(() => {
+      if (latestStatus.current === "disconnected") void supabase.auth.signOut({ scope: "local" });
+    }, WALLET_GONE_GRACE_MS);
+    return () => clearTimeout(timer);
+  }, [signedInAs, connection.status, connection.address]);
+
+  // Arc is where assets are launched and minted, so a wallet that connects somewhere else is asked
+  // to move there once per connection. A refusal is fine: the wallet panel keeps showing the
+  // wrong-network warning, and every transaction asks again before it signs.
+  const askedFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (connection.status !== "connected") {
+      askedFor.current = null;
+      return;
+    }
+    const key = `${connection.connector.uid}:${connection.address}`;
+    if (askedFor.current === key || connection.chainId === ARC_TESTNET.network.id) return;
+    askedFor.current = key;
+    void switchNetwork({ chainId: ARC_TESTNET.network.id }).catch(() => undefined);
+    // switchNetwork changes identity every render and must not retrigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connection.status, connection.address, connection.chainId]);
+
   const status = statusOf();
   const value: WalletContextValue = {
     status,
     address: status === "signed-in" ? (connection.address ?? null) : null,
     connectedAddress: connection.address ?? null,
-    connect: async (connector) => {
-      const { accounts, chainId } = await connectWallet({ connector });
-      await signInAs(accounts[0], chainId);
-    },
     signIn: async () => {
       if (connection.status !== "connected") throw new Error("Connect a wallet first.");
       await signInAs(connection.address, connection.chainId);

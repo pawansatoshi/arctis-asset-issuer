@@ -18,11 +18,10 @@
 
 "use client";
 
+import { useAppKit } from "@reown/appkit/react";
 import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { Wallet } from "iconoir-react";
-import { useState } from "react";
-import { useConnectors, type Connector } from "wagmi";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -33,47 +32,44 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import { Item, ItemContent, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Spinner } from "@/components/ui/spinner";
 import { shortenHex } from "@/lib/format";
 import { ErrorAlert } from "./error-alert";
 import { useI18n } from "./i18n";
+import { fill } from "./i18n-labels";
 import { useWallet } from "./wallet";
 
-const WALLET_DOWNLOAD_URL = "https://metamask.io/download";
-const SIGNATURE_IS_FREE = "Signing is free and sends no transaction.";
-
-type WalletAction =
-  | { kind: "connect"; connector: Connector }
-  | { kind: "sign-in" }
-  | { kind: "disconnect" };
+type WalletAction = { kind: "sign-in" } | { kind: "disconnect" };
 
 type StepProps = { walletAction: UseMutationResult<void, Error, WalletAction> };
 
 type ConnectWalletButtonProps = Omit<React.ComponentProps<typeof Button>, "onClick">;
 
-// Connects a browser wallet, then signs in with it. Reads "Sign in" when the wallet is connected but not signed in.
+// Opens the wallet picker (Reown AppKit: browser extensions found over EIP-6963, WalletConnect QR
+// codes and mobile wallet links), then asks to sign in with the connected wallet. Reads "Sign in"
+// when a wallet is connected but not signed in.
 export function ConnectWalletButton(props: ConnectWalletButtonProps) {
-  const { status, connect, signIn, disconnect } = useWallet();
+  const { status, signIn, disconnect } = useWallet();
   const { t } = useI18n();
+  const { open: openPicker } = useAppKit();
   const [open, setOpen] = useState(false);
-  // One mutation for every step, so the latest error stays shown even when the step changes,
-  // as when connecting works but signing is declined.
+  // Set when this button opened the picker, so a wallet that connects next goes straight to signing.
+  const waitingForConnection = useRef(false);
   const walletAction = useMutation({
-    mutationFn: (action: WalletAction) => {
-      if (action.kind === "connect") return connect(action.connector);
-      if (action.kind === "sign-in") return signIn();
-      return disconnect();
-    },
+    mutationFn: (action: WalletAction) => (action.kind === "sign-in" ? signIn() : disconnect()),
     onSuccess: () => setOpen(false),
   });
+
+  useEffect(() => {
+    if (status === "signed-out" && waitingForConnection.current) {
+      waitingForConnection.current = false;
+      walletAction.reset();
+      setOpen(true);
+    }
+    if (status === "signed-in") waitingForConnection.current = false;
+    // walletAction.reset is stable enough for this one-way trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
 
   return (
     <>
@@ -82,7 +78,12 @@ export function ConnectWalletButton(props: ConnectWalletButtonProps) {
         disabled={status === "loading"}
         onClick={() => {
           walletAction.reset();
-          setOpen(true);
+          if (status === "signed-out") {
+            setOpen(true);
+            return;
+          }
+          waitingForConnection.current = true;
+          void openPicker({ view: "Connect" });
         }}
       >
         {status === "loading" ? <Spinner data-icon="inline-start" /> : <Wallet data-icon="inline-start" />}
@@ -90,120 +91,25 @@ export function ConnectWalletButton(props: ConnectWalletButtonProps) {
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
-          {status === "signed-out" ? (
-            <SignInStep walletAction={walletAction} />
-          ) : (
-            <ChooseWalletStep walletAction={walletAction} />
-          )}
+          <SignInStep walletAction={walletAction} />
         </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function ChooseWalletStep({ walletAction }: StepProps) {
-  const { t } = useI18n();
-  const connectors = useConnectors();
-  const { isPending, variables } = walletAction;
-
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{t("wallet.chooseTitle")}</DialogTitle>
-        <DialogDescription>{t("wallet.chooseBody")}</DialogDescription>
-      </DialogHeader>
-      <DialogBody>
-        {connectors.length === 0 ? (
-          <NoWalletFound />
-        ) : (
-          <ItemGroup className="gap-2">
-            {connectors.map((connector) => (
-              <WalletOption
-                key={connector.uid}
-                connector={connector}
-                pending={isPending && variables.kind === "connect" && variables.connector === connector}
-                disabled={isPending}
-                onSelect={() => walletAction.mutate({ kind: "connect", connector })}
-              />
-            ))}
-          </ItemGroup>
-        )}
-        {isPending && (
-          <p className="text-muted-foreground">{t("wallet.checkWallet")}</p>
-        )}
-        {walletAction.error && <ErrorAlert error={walletAction.error} />}
-      </DialogBody>
-    </>
-  );
-}
-
-type WalletOptionProps = {
-  connector: Connector;
-  pending: boolean;
-  disabled: boolean;
-  onSelect: () => void;
-};
-
-function WalletOption({ connector, pending, disabled, onSelect }: WalletOptionProps) {
-  return (
-    <Item
-      variant="outline"
-      render={<button type="button" disabled={disabled} onClick={onSelect} />}
-    >
-      <ItemMedia>
-        <Avatar size="sm">
-          {connector.icon && <AvatarImage src={connector.icon} alt="" />}
-          <AvatarFallback>{connector.name.slice(0, 1)}</AvatarFallback>
-        </Avatar>
-      </ItemMedia>
-      <ItemContent>
-        <ItemTitle>{connector.name}</ItemTitle>
-      </ItemContent>
-      {pending && <Spinner />}
-    </Item>
-  );
-}
-
-// Mobile browsers such as Chrome on Android have no wallet extension, so the way in is a wallet's
-// own browser: MetaMask's app opens this page through its deep link, and Brave injects its own wallet.
-function NoWalletFound() {
-  const { t } = useI18n();
-  const metamaskLink =
-    typeof window === "undefined"
-      ? WALLET_DOWNLOAD_URL
-      : `https://metamask.app.link/dapp/${window.location.host}${window.location.pathname}`;
-  return (
-    <Empty className="border">
-      <EmptyHeader>
-        <EmptyMedia variant="icon">
-          <Wallet />
-        </EmptyMedia>
-        <EmptyTitle>{t("wallet.noneTitle")}</EmptyTitle>
-        <EmptyDescription>{t("wallet.noneBody")}</EmptyDescription>
-      </EmptyHeader>
-      <div className="flex flex-wrap justify-center gap-2">
-        <Button render={<a href={metamaskLink} />}>{t("wallet.openMetaMask")}</Button>
-        <Button variant="outline" render={<a href={WALLET_DOWNLOAD_URL} target="_blank" rel="noreferrer" />}>
-          MetaMask
-        </Button>
-      </div>
-    </Empty>
-  );
-}
-
 function SignInStep({ walletAction }: StepProps) {
   const { connectedAddress } = useWallet();
+  const { t } = useI18n();
   const { isPending, variables } = walletAction;
   const signingIn = isPending && variables.kind === "sign-in";
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Sign in</DialogTitle>
+        <DialogTitle>{t("wallet.signInTitle")}</DialogTitle>
         <DialogDescription>
-          Sign a message to prove you own{" "}
-          <span className="font-mono">{connectedAddress && shortenHex(connectedAddress)}</span>.{" "}
-          {SIGNATURE_IS_FREE}
+          {fill(t("wallet.signInBody"), { address: connectedAddress ? shortenHex(connectedAddress) : "" })}
         </DialogDescription>
       </DialogHeader>
       {walletAction.error && (
@@ -217,11 +123,11 @@ function SignInStep({ walletAction }: StepProps) {
           disabled={isPending}
           onClick={() => walletAction.mutate({ kind: "disconnect" })}
         >
-          Disconnect
+          {t("wallet.disconnect")}
         </Button>
         <Button disabled={isPending} onClick={() => walletAction.mutate({ kind: "sign-in" })}>
           {signingIn && <Spinner data-icon="inline-start" />}
-          {signingIn ? "Check your wallet…" : "Sign in"}
+          {signingIn ? t("wallet.checking") : t("wallet.signIn")}
         </Button>
       </DialogFooter>
     </>

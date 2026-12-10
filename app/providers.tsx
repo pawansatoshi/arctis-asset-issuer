@@ -20,7 +20,10 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { WagmiProvider } from "wagmi";
+import { initAppKit } from "@/lib/appkit";
 import { wagmiConfig } from "@/lib/wagmi";
+
+initAppKit();
 
 let browserQueryClient: QueryClient | undefined;
 

@@ -25,17 +25,57 @@ function switchMessage(chain: Chain) {
   return `Switch your wallet to ${chain.name} to continue`;
 }
 
-// The connected wallet, on the given chain. Asks the wallet to switch first, and refuses to
-// hand back a wallet that's still somewhere else, so nothing is ever signed on the wrong chain.
+export type SwitchFailure = "rejected" | "unsupported" | "other";
+
+// Why a network switch or add request failed, from the codes wallets answer with: 4001 is the
+// user declining, and 4200 or -32601 mean the wallet has no such method (some WalletConnect
+// wallets switch only from their own app). Wallet error text varies, so the text is a fallback.
+export function classifySwitchFailure(error: unknown): SwitchFailure {
+  const seen = new Set<unknown>();
+  for (let current: unknown = error; typeof current === "object" && current !== null && !seen.has(current); ) {
+    seen.add(current);
+    const { code, message, cause } = current as { code?: unknown; message?: unknown; cause?: unknown };
+    if (code === 4001 || code === "ACTION_REJECTED") return "rejected";
+    if (code === 4200 || code === -32601) return "unsupported";
+    if (typeof message === "string") {
+      if (/user (rejected|denied|declined)|rejected the request|request rejected/i.test(message)) return "rejected";
+      if (/not support|unsupported method|method not found|does not exist/i.test(message)) return "unsupported";
+    }
+    current = cause;
+  }
+  return "other";
+}
+
+function switchError(chain: Chain, error: unknown) {
+  const reason = {
+    rejected: "You declined the network request in your wallet.",
+    unsupported: `Your wallet can't switch networks from here. Open it and switch to ${chain.name} yourself.`,
+    other: "",
+  }[classifySwitchFailure(error)];
+  return new Error(`${switchMessage(chain)}${reason ? `. ${reason}` : ""}`, { cause: error });
+}
+
+// The connected wallet, on the given chain. Asks the wallet to switch first (adding the network
+// when the wallet doesn't know it), then asks the wallet itself which chain it is on, and refuses
+// to hand back a wallet that's still somewhere else, so nothing is ever signed on the wrong chain.
 export async function walletFor(config: Config, chain: Chain) {
   const chainId = chain.network.id;
   try {
     await switchChain(config, { chainId });
   } catch (error) {
-    throw new Error(switchMessage(chain), { cause: error });
+    throw switchError(chain, error);
   }
   const wallet = await getWalletClient(config, { chainId });
   if (wallet.chain.id !== chainId) throw new Error(switchMessage(chain));
+  // The client's chain is what the app configured. The provider's own answer is what a
+  // transaction would really use, and the two can differ right after a switch.
+  let reported: number;
+  try {
+    reported = await wallet.getChainId();
+  } catch (error) {
+    throw new Error(`${switchMessage(chain)}. Your wallet didn't report its network.`, { cause: error });
+  }
+  if (reported !== chainId) throw new Error(switchMessage(chain));
   return wallet;
 }
 

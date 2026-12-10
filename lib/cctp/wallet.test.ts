@@ -21,7 +21,7 @@ import { getWalletClient, switchChain } from "wagmi/actions";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ARC_TESTNET } from "@/lib/chains";
 import { fakeChains, walletOn } from "./fake-chain";
-import { walletFor } from "./wallet";
+import { classifySwitchFailure, walletFor } from "./wallet";
 
 vi.mock("wagmi/actions", () => ({
   getPublicClient: vi.fn(),
@@ -62,5 +62,43 @@ describe("walletFor", () => {
     await expect(walletFor(chains.wagmiConfig, ARC_TESTNET)).rejects.toThrow(
       `Switch your wallet to ${ARC_TESTNET.name} to continue`,
     );
+  });
+});
+
+describe("walletFor, provider checks", () => {
+  beforeEach(() => {
+    vi.mocked(switchChain).mockReset();
+    vi.mocked(getWalletClient).mockReset();
+  });
+
+  it("refuses a wallet whose provider reports another chain than the client was built for", async () => {
+    const chains = fakeChains();
+    const wallet = walletOn(chains.arc, ACCOUNT);
+    // The configured client says Arc, but the provider answers as Base: nothing may be signed.
+    const lying = Object.assign(Object.create(wallet) as typeof wallet, { getChainId: async () => 84532 });
+    vi.mocked(switchChain).mockResolvedValue(ARC_TESTNET.network);
+    vi.mocked(getWalletClient).mockResolvedValue(lying);
+    await expect(walletFor(chains.wagmiConfig, ARC_TESTNET)).rejects.toThrow(
+      `Switch your wallet to ${ARC_TESTNET.name} to continue`,
+    );
+  });
+
+  it("explains a declined switch and a wallet that cannot switch", async () => {
+    const chains = fakeChains();
+    vi.mocked(switchChain).mockRejectedValueOnce(Object.assign(new Error("denied"), { code: 4001 }));
+    await expect(walletFor(chains.wagmiConfig, ARC_TESTNET)).rejects.toThrow("You declined the network request");
+    vi.mocked(switchChain).mockRejectedValueOnce(Object.assign(new Error("nope"), { code: -32601 }));
+    await expect(walletFor(chains.wagmiConfig, ARC_TESTNET)).rejects.toThrow("switch to Arc Testnet yourself");
+  });
+});
+
+describe("classifySwitchFailure", () => {
+  it("reads codes and nested causes", () => {
+    expect(classifySwitchFailure({ code: 4001 })).toBe("rejected");
+    expect(classifySwitchFailure({ code: 4200 })).toBe("unsupported");
+    expect(classifySwitchFailure(new Error("outer", { cause: { code: -32601 } }))).toBe("unsupported");
+    expect(classifySwitchFailure(new Error("User rejected the request."))).toBe("rejected");
+    expect(classifySwitchFailure(new Error("socket closed"))).toBe("other");
+    expect(classifySwitchFailure("text")).toBe("other");
   });
 });
