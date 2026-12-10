@@ -119,6 +119,7 @@ export const en = {
   "create.err.description": "Enter a description, up to {max} characters.",
   "create.err.imageMissing": "Choose an image.",
   "create.err.imageType": "Use a PNG, JPEG, GIF or WebP image.",
+  "create.err.imageUnreadable": "This image could not be read. Pick a photo stored on your phone, not a cloud-only one.",
   "create.err.imageSize": "Use an image up to {max} MB.",
   "create.err.decimals": "Enter a whole number from 0 to {max}.",
   "create.err.issuerName": "Enter the issuer's name.",

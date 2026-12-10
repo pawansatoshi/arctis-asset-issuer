@@ -285,6 +285,7 @@ type ConfigureProps = {
 };
 
 function Configure({ draft, onChange, onReview }: ConfigureProps) {
+  const [readFailed, setReadFailed] = useState(false);
   const { address } = useWallet();
   const { t } = useI18n();
   const [showErrors, setShowErrors] = useState(false);
@@ -399,12 +400,26 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                   image={draft.image}
                   symbol={draft.symbol}
                   invalid={Boolean(errorFor("image"))}
-                  onChoose={(file) => {
+                  onChoose={async (picked) => {
+                    // Phone browsers hand over a handle that stops working once the page goes to the
+                    // background, as it does while a wallet app opens. Reading the bytes now keeps
+                    // the logo usable until the launch uploads it.
+                    let file: File;
+                    try {
+                      file = new File([await picked.arrayBuffer()], picked.name, {
+                        type: picked.type,
+                        lastModified: picked.lastModified,
+                      });
+                    } catch {
+                      setReadFailed(true);
+                      return;
+                    }
+                    setReadFailed(false);
                     if (draft.image) URL.revokeObjectURL(draft.image.previewUrl);
                     onChange({ image: { file, previewUrl: URL.createObjectURL(file) } });
                   }}
                 />
-                <FieldError>{errorFor("image")}</FieldError>
+                <FieldError>{readFailed ? t("create.err.imageUnreadable") : errorFor("image")}</FieldError>
               </Field>
             </FieldGroup>
           </FieldSet>
@@ -431,7 +446,7 @@ type ImageDropAreaProps = {
   image: DraftImage | null;
   symbol: string;
   invalid: boolean;
-  onChoose: (file: File) => void;
+  onChoose: (file: File) => void | Promise<void>;
 };
 
 function ImageDropArea({ image, symbol, invalid, onChoose }: ImageDropAreaProps) {

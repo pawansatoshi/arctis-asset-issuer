@@ -44,6 +44,7 @@ import { IN_FLIGHT_STATES, readHoldings } from "./cctp/holdings";
 import { ARC_TESTNET, DESTINATION_CHAINS, type ChainId } from "./chains";
 import type { Database } from "./database.types";
 import { supabase } from "./supabase";
+import { atStage } from "./launch-stage";
 import { verifyTransaction } from "./verify-client";
 import { wagmiConfig } from "./wagmi";
 
@@ -442,28 +443,33 @@ export type NewAsset = {
 
 // Safe to retry with the same asset: an image or row already saved by an earlier try counts as done.
 export async function saveNewAsset({ id, issuer, config, image, crossChainId, salt }: NewAsset) {
-  const upload = await supabase.storage
-    .from(ASSET_IMAGES_BUCKET)
-    .upload(imagePath(issuer, id), image, { contentType: image.type });
-  if (upload.error && !isAlreadySaved(upload.error)) throw upload.error;
+  // Each step is named, so a failure says whether the logo or the row was the one that failed.
+  await atStage("upload-image", async () => {
+    const upload = await supabase.storage
+      .from(ASSET_IMAGES_BUCKET)
+      .upload(imagePath(issuer, id), image, { contentType: image.type });
+    if (upload.error && !isAlreadySaved(upload.error)) throw upload.error;
+  });
 
   const realWorld = config.type === "real-world" ? config.realWorld : null;
-  const { error } = await supabase.from("assets").insert({
-    id,
-    issuer: walletKey(issuer),
-    type: config.type,
-    name: config.name,
-    symbol: config.symbol,
-    description: config.description,
-    decimals: config.decimals,
-    cross_chain_id: crossChainId,
-    salt,
-    issuer_name: realWorld?.issuerName,
-    category: realWorld?.category,
-    underlying_description: realWorld?.underlyingDescription,
-    document_url: realWorld?.documentUrl,
+  await atStage("save-asset", async () => {
+    const { error } = await supabase.from("assets").insert({
+      id,
+      issuer: walletKey(issuer),
+      type: config.type,
+      name: config.name,
+      symbol: config.symbol,
+      description: config.description,
+      decimals: config.decimals,
+      cross_chain_id: crossChainId,
+      salt,
+      issuer_name: realWorld?.issuerName,
+      category: realWorld?.category,
+      underlying_description: realWorld?.underlyingDescription,
+      document_url: realWorld?.documentUrl,
+    });
+    if (error && !isAlreadySaved(error)) throw error;
   });
-  if (error && !isAlreadySaved(error)) throw error;
 }
 
 // Saved as pending the moment the wallet sends it. Safe to retry with the same step.

@@ -43,7 +43,8 @@ import {
   type TransferOrder,
   type TransferRecords,
 } from "@/lib/cctp/transfer";
-import { publicFor } from "@/lib/cctp/wallet";
+import { publicFor, walletFor } from "@/lib/cctp/wallet";
+import { atStage } from "@/lib/launch-stage";
 import { ARC_TESTNET, CHAINS, findChain, type Chain, type ChainId } from "@/lib/chains";
 import { describeError } from "@/lib/format";
 import {
@@ -395,13 +396,14 @@ export function AssetStoreProvider({ children }: { children: React.ReactNode }) 
     runningTransfers,
     failures,
     launchAsset: async (asset) => {
-      const crossChainId = await computeCrossChainId(
-        publicFor(wagmiConfig, ARC_TESTNET),
-        asset.issuer,
-        asset.salt,
+      const crossChainId = await atStage("read-chain", () =>
+        computeCrossChainId(publicFor(wagmiConfig, ARC_TESTNET), asset.issuer, asset.salt),
       );
+      // The wallet is asked to move to Arc before anything is saved: if it refuses, or is on the
+      // wrong chain, no logo is uploaded and no asset row is left behind.
+      await atStage("switch-network", () => walletFor(wagmiConfig, ARC_TESTNET));
       await saveNewAsset({ ...asset, crossChainId });
-      await refresh();
+      await atStage("refresh", () => refresh());
       runSetup(asset.id, ARC_TESTNET);
     },
     resumeSetup: (asset, chain, allowManualDelivery) => runSetup(asset.id, chain, allowManualDelivery),

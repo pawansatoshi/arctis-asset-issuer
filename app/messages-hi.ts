@@ -120,6 +120,7 @@ export const hi: Record<MessageKey, string> = {
   "create.err.description": "विवरण लिखें, अधिकतम {max} अक्षर।",
   "create.err.imageMissing": "एक छवि चुनें।",
   "create.err.imageType": "PNG, JPEG, GIF या WebP छवि इस्तेमाल करें।",
+  "create.err.imageUnreadable": "यह छवि पढ़ी नहीं जा सकी। फ़ोन में सेव की हुई फ़ोटो चुनें, केवल क्लाउड वाली नहीं।",
   "create.err.imageSize": "अधिकतम {max} MB की छवि इस्तेमाल करें।",
   "create.err.decimals": "0 से {max} के बीच की पूर्ण संख्या लिखें।",
   "create.err.issuerName": "जारीकर्ता का नाम लिखें।",
