@@ -6,6 +6,15 @@ An independent, mobile-first testnet demo for launching a token on Arc Testnet a
 
 Powered by Arc and Circle CCTP. Source: [pawansatoshi/arctis-asset-issuer](https://github.com/pawansatoshi/arctis-asset-issuer). Author: [@pawansatoshi](https://github.com/pawansatoshi).
 
+## Live demo (testnet only)
+
+- App: https://arctis-asset-issuer.vercel.app (Vercel Hobby, Next.js with server routes)
+- Source: https://github.com/pawansatoshi/arctis-asset-issuer
+- Backend: Supabase free tier. The 12 migrations are applied, Sign in with Ethereum is enabled, the `asset-images` bucket exists, and row level security is on for every table.
+- Deployed commit status: the CI badge on GitHub shows the latest run.
+
+It runs on Arc Testnet and Ethereum Sepolia only. Do not send real funds.
+
 ## What Arctis adds to the upstream sample
 
 - Arctis branding, palette and logo, with light and dark themes.
@@ -44,7 +53,7 @@ The app deploys no contracts of its own. All token logic is Circle's CrossChainT
 - **Replay and duplicates.** The database allows one delivery per origin transaction and one record per message nonce, and every hash column is unique.
 - **Rate limits.** 60 requests a minute per client address and 30 per wallet, counted in Postgres so the limit holds across serverless instances. If the counter fails the route refuses.
 - **Secrets.** The service key is read only by the server route. The browser has the publishable key. `.env*` files are gitignored, and CI scans the history with gitleaks.
-- **Known limits.** A holder count above 100 still breaks the supply display (upstream). Real-world asset details are demonstration data. Rate limits key on `x-forwarded-for`, which Vercel sets.
+- **Known limits.** Email sign-up is still enabled on the hosted Supabase project (it was on before Arctis). Arctis only uses wallet sign-in, and email users cannot write anything because the database ties every write to a wallet address, but you may turn email sign-up off in Authentication, Providers. A holder count above 100 still breaks the supply display (upstream). Real-world asset details are demonstration data. Rate limits key on `x-forwarded-for`, which Vercel sets.
 
 ## Verified testnet run
 
@@ -66,7 +75,8 @@ These ran with a local key in place of a browser wallet and in-memory records. T
 ## Test results
 
 - Unit tests: 410 pass (the 391 from upstream plus 19 for verification, delivery matching and rate limiting). Lint, type check and the production build pass.
-- `scripts/e2e-security.ts` replays the run above against the verification route and the database: 43 checks covering sign-in, wrong-wallet and wrong-chain attempts, mismatched deliveries, replay, RLS and rate limits. All pass on local Supabase.
+- `scripts/e2e-security.ts` replays the run above against the verification route and the database: 43 checks covering sign-in, wrong-wallet and wrong-chain attempts, mismatched deliveries, replay, RLS and rate limits. All 43 pass on local Supabase and, run against the deployed site (https://arctis-asset-issuer.vercel.app with the hosted Supabase project, signing in with a throwaway wallet on the deployed domain), all 43 pass again. Its test rows were deleted afterwards. The deployed bundle was also scanned: neither the Supabase secret key nor the service role key appears in any client script.
+- On Vercel the host sets `x-forwarded-for` itself, so a caller cannot dodge the rate limit by changing that header.
 - Live testnet: `npm run test:testnet` (needs a funded throwaway `DEV_PRIVATE_KEY`).
 
 ## Deployment
