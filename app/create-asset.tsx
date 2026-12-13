@@ -80,10 +80,11 @@ import {
   type AssetType,
   type RwaCategory,
 } from "@/lib/assets";
+import { checkInitialQuantity, clearIntent, expectedSupply, saveIntent, type InitialMintMode } from "@/lib/initial-mint";
 import { newSalt } from "@/lib/cctp/encoding";
 import { estimateLaunchCost } from "@/lib/cctp/setup";
 import { ARC_TESTNET } from "@/lib/chains";
-import { formatTokenAmount, shortenHex } from "@/lib/format";
+import { formatAssetAmount, formatTokenAmount, shortenHex } from "@/lib/format";
 import { AssetAvatar } from "./asset-avatar";
 import { AssetContracts } from "./asset-contracts";
 import { useAssetStore } from "./asset-store";
@@ -93,6 +94,8 @@ import { assetTypeDescription, assetTypeLabel, fill, rwaCategoryLabel, type Tran
 import { useI18n } from "./i18n";
 import { LoadingSkeleton } from "./loading-skeleton";
 import { MintingPermissions } from "./minting-permissions";
+import { InitialMintFields } from "./initial-mint-fields";
+import { InitialMintStep } from "./initial-mint-step";
 import { MintDialog } from "./mint-dialog";
 import { assetPath } from "./nav-items";
 import { DemoInformationAlert, RealWorldDetailsList } from "./real-world-details";
@@ -114,7 +117,7 @@ type DraftImage = { file: File; previewUrl: string };
 
 type Step =
   | { name: "configure" }
-  | { name: "review"; config: AssetConfig; image: DraftImage }
+  | { name: "review"; config: AssetConfig; image: DraftImage; initialMint: bigint | null }
   | { name: "launched"; assetId: string };
 
 const CONFIGURE_STEP: Step = { name: "configure" };
@@ -132,6 +135,9 @@ type Draft = {
   category: RwaCategory;
   underlyingDescription: string;
   documentUrl: string;
+  // What to mint right after the launch, if anything. A launch itself always starts at zero.
+  mintMode: InitialMintMode;
+  mintQuantity: string;
 };
 
 const EMPTY_DRAFT: Draft = {
@@ -145,6 +151,8 @@ const EMPTY_DRAFT: Draft = {
   category: RWA_CATEGORIES[0],
   underlyingDescription: "",
   documentUrl: "",
+  mintMode: "zero",
+  mintQuantity: "",
 };
 
 type DraftErrors = Partial<Record<keyof Draft, string>>;
@@ -196,9 +204,40 @@ function validateRealWorldDetails(draft: Draft, t: Translate): DraftErrors {
   return errors;
 }
 
+const MINT_PROBLEM_KEYS = {
+  empty: "mint0.err.empty",
+  invalid: "mint0.err.invalid",
+  tooManyDecimals: "mint0.err.tooManyDecimals",
+  zero: "mint0.err.zero",
+  tooLarge: "mint0.err.tooLarge",
+} as const;
+
+// The decimals as the form holds them, or null while the field isn't a valid number.
+function draftDecimals(draft: Draft) {
+  return WHOLE_NUMBER_PATTERN.test(draft.decimals) && Number(draft.decimals) <= MAX_DECIMALS
+    ? Number(draft.decimals)
+    : null;
+}
+
+function validateInitialMint(draft: Draft, t: Translate): DraftErrors {
+  const decimals = draftDecimals(draft);
+  if (draft.mintMode !== "initial" || decimals === null) return {};
+  const check = checkInitialQuantity(draft.mintQuantity, decimals);
+  return check.ok ? {} : { mintQuantity: fill(t(MINT_PROBLEM_KEYS[check.problem]), { decimals }) };
+}
+
 function validateDraft(draft: Draft, t: Translate): DraftErrors {
-  if (draft.type === "community") return validateTokenDetails(draft, t);
-  return { ...validateTokenDetails(draft, t), ...validateRealWorldDetails(draft, t) };
+  const mint = validateInitialMint(draft, t);
+  if (draft.type === "community") return { ...validateTokenDetails(draft, t), ...mint };
+  return { ...validateTokenDetails(draft, t), ...validateRealWorldDetails(draft, t), ...mint };
+}
+
+// The base units to mint after launch, or null for a zero-supply launch.
+function initialMintOf(draft: Draft) {
+  const decimals = draftDecimals(draft);
+  if (draft.mintMode !== "initial" || decimals === null) return null;
+  const check = checkInitialQuantity(draft.mintQuantity, decimals);
+  return check.ok ? check.amount : null;
 }
 
 function toConfig(draft: Draft): AssetConfig {
@@ -245,6 +284,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
           <Review
             config={step.config}
             image={step.image}
+            initialMint={step.initialMint}
             onBack={() => setStep(CONFIGURE_STEP)}
             onLaunched={(assetId) => {
               setDraft(EMPTY_DRAFT);
@@ -256,7 +296,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
           <Configure
             draft={draft}
             onChange={(change) => setDraft((current) => ({ ...current, ...change }))}
-            onReview={(config, image) => setStep({ name: "review", config, image })}
+            onReview={(config, image, initialMint) => setStep({ name: "review", config, image, initialMint })}
           />
         )}
       </DialogContent>
@@ -281,7 +321,7 @@ function Section({ title, children }: SectionProps) {
 type ConfigureProps = {
   draft: Draft;
   onChange: (change: Partial<Draft>) => void;
-  onReview: (config: AssetConfig, image: DraftImage) => void;
+  onReview: (config: AssetConfig, image: DraftImage, initialMint: bigint | null) => void;
 };
 
 function Configure({ draft, onChange, onReview }: ConfigureProps) {
@@ -309,7 +349,7 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
               setShowErrors(true);
               return;
             }
-            onReview(toConfig(draft), draft.image);
+            onReview(toConfig(draft), draft.image, initialMintOf(draft));
           }}
         >
           <FieldSet>
@@ -372,11 +412,16 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
                 <Textarea
                   id="description"
                   placeholder={t("create.descriptionPlaceholder")}
-                  maxLength={MAX_DESCRIPTION_LENGTH}
                   value={draft.description}
                   aria-invalid={Boolean(errorFor("description"))}
                   onChange={(event) => onChange({ description: event.target.value })}
                 />
+                <FieldDescription
+                  aria-live="polite"
+                  className={draft.description.trim().length > MAX_DESCRIPTION_LENGTH ? "text-destructive" : undefined}
+                >
+                  {fill(t("create.descCounter"), { count: draft.description.trim().length, max: MAX_DESCRIPTION_LENGTH })}
+                </FieldDescription>
                 <FieldError>{errorFor("description")}</FieldError>
               </Field>
               <Field data-invalid={Boolean(errorFor("decimals"))}>
@@ -427,6 +472,14 @@ function Configure({ draft, onChange, onReview }: ConfigureProps) {
           {draft.type === "real-world" && (
             <RealWorldFields draft={draft} errorFor={errorFor} onChange={onChange} />
           )}
+
+          <InitialMintFields
+            value={{ mode: draft.mintMode, quantity: draft.mintQuantity }}
+            decimals={draftDecimals(draft)}
+            symbol={draft.symbol}
+            showErrors={showErrors}
+            onChange={(value) => onChange({ mintMode: value.mode, mintQuantity: value.quantity })}
+          />
         </form>
       </DialogBody>
       <DialogFooter>
@@ -597,11 +650,13 @@ function RealWorldFields({ draft, errorFor, onChange }: RealWorldFieldsProps) {
 type ReviewProps = {
   config: AssetConfig;
   image: DraftImage;
+  // Base units to mint after the launch, or null to start at zero and mint later.
+  initialMint: bigint | null;
   onBack: () => void;
   onLaunched: (assetId: string) => void;
 };
 
-function Review({ config, image, onBack, onLaunched }: ReviewProps) {
+function Review({ config, image, initialMint, onBack, onLaunched }: ReviewProps) {
   const { address } = useWallet();
   const { t } = useI18n();
   const { launchAsset } = useAssetStore();
@@ -609,9 +664,29 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
   const [assetId] = useState(() => crypto.randomUUID());
   // Kept with the asset ID, so a retried launch registers under the same cross-chain ID.
   const [salt] = useState(newSalt);
+  // The mint's own operation ID, made once per review like the asset's. The mint is recorded under
+  // it, so however often it is retried it can only ever be one mint.
+  const [mintOperationId] = useState(() => crypto.randomUUID());
   const launching = useMutation({
-    mutationFn: (issuer: Address) =>
-      launchAsset({ id: assetId, issuer, config, image: image.file, salt }),
+    mutationFn: async (issuer: Address) => {
+      // Kept before anything is sent, so a reload or a trip to the wallet app can't lose the choice.
+      // It only remembers what was asked for. Minting still waits for its own confirmation.
+      if (initialMint === null) {
+        clearIntent(assetId);
+      } else {
+        saveIntent({
+          operationId: mintOperationId,
+          assetId,
+          issuer,
+          chainId: "arc-testnet",
+          recipient: issuer,
+          amount: initialMint.toString(),
+          symbol: config.symbol,
+          decimals: config.decimals,
+        });
+      }
+      await launchAsset({ id: assetId, issuer, config, image: image.file, salt });
+    },
     onSuccess: () => onLaunched(assetId),
   });
 
@@ -632,7 +707,20 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
             <DetailRow label={t("common.symbol")}>{config.symbol}</DetailRow>
             <DetailRow label={t("common.description")}>{config.description}</DetailRow>
             <DetailRow label={t("common.decimals")}>{config.decimals}</DetailRow>
-            <DetailRow label={t("create.startingSupply")}>0</DetailRow>
+            <DetailRow label={t("review.startSupply")}>{`0 ${config.symbol}`}</DetailRow>
+            <DetailRow label={t("review.initialMint")}>
+              {initialMint === null
+                ? t("review.noInitialMint")
+                : formatAssetAmount(initialMint, config)}
+            </DetailRow>
+            <DetailRow label={t("review.supplyAfter")}>
+              {formatAssetAmount(expectedSupply(BigInt(0), initialMint ?? BigInt(0)), config)}
+            </DetailRow>
+            {initialMint !== null && address && (
+              <DetailRow label={t("review.recipient")}>
+                <span className="font-mono">{shortenHex(address)}</span>
+              </DetailRow>
+            )}
             {address && (
               <DetailRow label={t("create.issuerWallet")}>
                 <span className="inline-flex items-center gap-1">
@@ -655,7 +743,19 @@ function Review({ config, image, onBack, onLaunched }: ReviewProps) {
         <Separator />
         <Section title={t("create.enabledNetworks")}>
           {address ? (
-            <EstimatedCosts issuer={address} config={config} />
+            <>
+              <EstimatedCosts issuer={address} config={config} />
+              <DetailList>
+                <DetailRow label={t("review.mintFee")}>
+                  {initialMint === null ? t("review.noInitialMint") : t("review.mintFeeLater")}
+                </DetailRow>
+                <DetailRow label={t("review.confirmations")}>
+                  {initialMint === null ? t("review.confirmZero") : t("review.confirmInitial")}
+                </DetailRow>
+                <DetailRow label={t("review.permissions")}>{t("review.permissionsValue")}</DetailRow>
+              </DetailList>
+              <p className="text-sm text-muted-foreground">{t("review.noMax")}</p>
+            </>
           ) : (
             <p className="text-sm text-muted-foreground">{t("create.connectToEstimate")}</p>
           )}
@@ -737,6 +837,7 @@ function LaunchProgress({ assetId }: { assetId: string }) {
         <Section title={t("common.setup")}>
           <SetupProgress asset={asset} chain={ARC_TESTNET} />
         </Section>
+        {complete && <InitialMintStep assetId={asset.id} autoOpen />}
         {complete && (
           <>
             <Separator />

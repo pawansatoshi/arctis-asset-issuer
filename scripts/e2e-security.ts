@@ -98,7 +98,18 @@ const arcClient = createPublicClient({ chain: ARC_TESTNET.network, transport: ht
 const sepoliaClient = createPublicClient({ chain: ETHEREUM_SEPOLIA.network, transport: http(ETHEREUM_SEPOLIA.network.rpcUrls.default.http[0]) });
 const arcToken = (await arcClient.getTransaction({ hash: RUN.mint })).to?.toLowerCase();
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
-const sepoliaToken = (await sepoliaClient.getTransactionReceipt({ hash: RUN.deliveryOnSepolia })).logs
+// A public RPC behind a load balancer sometimes answers "not found" for a receipt another node has.
+async function receiptWithRetry(client: typeof sepoliaClient, hash: Hash) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await client.getTransactionReceipt({ hash });
+    } catch (error) {
+      if (attempt >= 6) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+    }
+  }
+}
+const sepoliaToken = (await receiptWithRetry(sepoliaClient, RUN.deliveryOnSepolia)).logs
   .find((log) => log.topics[0] === TRANSFER_TOPIC && BigInt(log.topics[1] ?? "0x1") === BigInt(0))
   ?.address.toLowerCase();
 if (!arcToken || !sepoliaToken) throw new Error("Could not read the token addresses from the chain");

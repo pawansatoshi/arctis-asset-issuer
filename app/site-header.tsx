@@ -18,24 +18,12 @@
 
 "use client";
 
-import { useMutation } from "@tanstack/react-query";
-import { Check, Copy, LogOut, Wallet } from "iconoir-react";
-import { useEffect, useState } from "react";
-import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { SidebarTrigger } from "@/components/ui/sidebar";
-import { shortenHex } from "@/lib/format";
 import { ConnectWalletButton } from "./connect-wallet";
-import { LanguageToggle, useI18n } from "./i18n";
+import { LanguageToggle } from "./i18n";
 import { ThemeToggle } from "./site-footer";
 import { useWallet } from "./wallet";
-
-const COPIED_LABEL_MS = 2000;
+import { WalletPanel } from "./wallet-panel";
 
 export function SiteHeader() {
   return (
@@ -51,41 +39,7 @@ export function SiteHeader() {
 }
 
 function WalletButton() {
-  const { address, disconnect } = useWallet();
-  const { t } = useI18n();
-  // Thrown in render, so a failed sign-out reaches the error page instead of vanishing.
-  const disconnecting = useMutation({ mutationFn: disconnect, throwOnError: true });
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), COPIED_LABEL_MS);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  if (!address) return <ConnectWalletButton />;
-
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" />}>
-        <Wallet data-icon="inline-start" />
-        <span className="font-mono">{shortenHex(address)}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {/* Stays open on click so the label can confirm the copy. */}
-        <DropdownMenuItem
-          closeOnClick={false}
-          onClick={async () => {
-            await navigator.clipboard.writeText(address);
-            setCopied(true);
-          }}
-        >
-          {copied ? <Check /> : <Copy />}
-          {copied ? t("wallet.copied") : t("wallet.copy")}
-        </DropdownMenuItem>
-        <DropdownMenuItem disabled={disconnecting.isPending} onClick={() => disconnecting.mutate()}>
-          <LogOut />
-          {t("wallet.disconnect")}
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-  );
+  const { connectedAddress } = useWallet();
+  // A connected wallet gets its panel. Otherwise the button opens the wallet picker.
+  return connectedAddress ? <WalletPanel /> : <ConnectWalletButton />;
 }

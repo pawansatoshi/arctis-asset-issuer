@@ -16,13 +16,14 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { DM_Sans, Space_Grotesk, Space_Mono } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./app-sidebar";
 import { AssetStoreProvider } from "./asset-store";
+import { SignInPrompt } from "./connect-wallet";
 import { I18nProvider } from "./i18n";
 import { SiteFooter, TestnetBanner } from "./site-footer";
 import { APP_NAME, DARK_THEME } from "./constants";
@@ -42,6 +43,13 @@ const spaceMono = Space_Mono({
   subsets: ["latin"],
   weight: "400",
 });
+
+// Keeps the page above the on-screen keyboard on phones, so a focused field and its buttons stay in view.
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  interactiveWidget: "resizes-content",
+};
 
 export const metadata: Metadata = {
   title: APP_NAME,
@@ -76,6 +84,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <SidebarInset>
                       <SiteHeader />
                       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+                        <SignInPrompt />
                         <TestnetBanner />
                         <UnsavedMintAlert />
                         {children}
