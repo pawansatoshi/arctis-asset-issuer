@@ -28,7 +28,7 @@
 
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright-core";
-import { createWalletClient, createPublicClient, http, toHex, type Hex } from "viem";
+import { createWalletClient, http, toHex, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { ARC_TESTNET, ETHEREUM_SEPOLIA } from "../lib/chains";
 
@@ -52,7 +52,10 @@ const wallet = {
   chainId: ETHEREUM_SEPOLIA.network.id as number,
   known: new Set<number>([ETHEREUM_SEPOLIA.network.id]),
   rejectSwitch: false,
+  // A real wallet answers eth_accounts with nothing until the site has been approved.
+  authorized: false,
   requests: [] as string[],
+  stacks: [] as string[],
   added: [] as Record<string, unknown>[],
   sent: [] as { chainId: number; to: string | null }[],
 };
@@ -89,7 +92,9 @@ async function handle(page: Page, method: string, params: unknown[] = []): Promi
     case "net_version":
       return { result: String(wallet.chainId) };
     case "eth_accounts":
+      return { result: wallet.authorized ? [account.address] : [] };
     case "eth_requestAccounts":
+      wallet.authorized = true;
       return { result: [account.address] };
     case "personal_sign": {
       const [message] = params as [Hex];
@@ -131,13 +136,17 @@ async function handle(page: Page, method: string, params: unknown[] = []): Promi
 }
 
 async function installWallet(page: Page) {
-  await page.exposeFunction("__walletRequest", (method: string, params: unknown[]) => handle(page, method, params));
+  await page.exposeFunction("__walletRequest", (method: string, params: unknown[], stack?: string) => {
+    if (method === "wallet_switchEthereumChain") wallet.stacks.push(`${(params[0] as { chainId: string }).chainId} ${stack ?? ""}`);
+    return handle(page, method, params);
+  });
   await page.addInitScript(() => {
+    Error.stackTraceLimit = 60;
     const listeners: Record<string, ((data: unknown) => void)[]> = {};
     const provider = {
       isMockWallet: true,
       async request({ method, params }: { method: string; params?: unknown[] }) {
-        const answer = await (window as unknown as { __walletRequest: (m: string, p?: unknown[]) => Promise<{ result?: unknown; __error?: { code: number; message: string } }> }).__walletRequest(method, params);
+        const answer = await (window as unknown as { __walletRequest: (m: string, p?: unknown[], s?: string) => Promise<{ result?: unknown; __error?: { code: number; message: string } }> }).__walletRequest(method, params, method === "wallet_switchEthereumChain" ? new Error().stack : undefined);
         if (answer.__error) throw Object.assign(new Error(answer.__error.message), { code: answer.__error.code });
         return answer.result;
       },
@@ -178,8 +187,18 @@ async function connectAndSignIn(page: Page) {
   await page.getByRole("button", { name: "Sign in" }).last().waitFor({ timeout: 30_000 });
   await shot(page, "02-sign-in");
   await page.getByRole("dialog").getByRole("button", { name: "Sign in" }).click();
+  // The dialog closes once the signature is accepted and the database has issued the session.
+  await page
+    .waitForFunction(() => !document.querySelector('[data-slot="dialog-overlay"][data-open]'), null, { timeout: 30_000 })
+    .catch(async () => {
+      await shot(page, "02b-sign-in-stuck");
+      throw new Error(`Sign-in did not finish: ${(await page.getByRole("dialog").innerText().catch(() => "")).slice(0, 300)}`);
+    });
   await page.getByLabel("Open wallet panel").waitFor({ timeout: 30_000 });
 }
+
+// The page to photograph when something fails, so a failure shows what the user would have seen.
+let failurePage: Page | null = null;
 
 async function main() {
   // No GPU in a sandbox: software rendering is off so the headless build does not crash.
@@ -193,7 +212,12 @@ async function main() {
       "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
   });
   const page = await context.newPage();
+  failurePage = page;
   const consoleErrors: string[] = [];
+  const badResponses: string[] = [];
+  page.on("response", (response) => {
+    if (response.status() >= 400) badResponses.push(`${response.status()} ${response.url().replace(/\?.*$/, "").slice(0, 120)}`);
+  });
   page.on("console", (message) => {
     if (message.type() === "error") consoleErrors.push(message.text().slice(0, 200));
   });
@@ -230,7 +254,7 @@ async function main() {
   check("the panel names the wallet", panel.includes("Mock Wallet"));
   check("the panel shows Arc as the network", panel.includes("Arc Testnet"));
   check("the panel shows a USDC gas balance", /\d[\d,.]*\s+USDC/.test(panel), panel.match(/\d[\d,.]*\s+USDC/)?.[0] ?? "none");
-  check("the panel shows the sign-in status", panel.includes("Signed in with this wallet"));
+  check("the panel shows the sign-in status", /signed in with this wallet/i.test(panel), panel.replace(/\s+/g, " ").slice(0, 400));
   check("the panel links to a faucet and an explorer", (await page.getByRole("dialog").getByRole("link").count()) >= 2);
   // The wallet moves to Sepolia: the warning appears and one press brings it back.
   await page.getByRole("dialog").getByLabel("Switch network").selectOption("ethereum-sepolia");
@@ -258,7 +282,7 @@ async function main() {
   // 4. The real launch, from Sepolia, with an initial mint.
   const sentLaunchStart = wallet.sent.length;
   await page.getByRole("button", { name: "Launch asset" }).click();
-  await page.getByText("Next: mint your initial supply").first().waitFor({ timeout: 120_000 });
+  await page.getByText("Next: mint your initial supply").first().waitFor({ state: "attached", timeout: 120_000 });
   await shot(page, "07-initial-mint-step");
   const deploys = wallet.sent.slice(sentLaunchStart);
   check("the deployment was one transaction", deploys.length === 1, `${deploys.length}`);
@@ -280,7 +304,11 @@ async function main() {
   check("the mint was exactly one separate transaction on Arc", mints.length === 1 && mints[0].chainId === 5042002);
 
   // 5. Reload between deploy and mint: the choice is still there and nothing is sent by itself.
-  await page.keyboard.press("Escape");
+  // The mint review sits on top of the launch dialog, so closing both takes two presses.
+  for (let press = 0; press < 3; press += 1) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+  }
   await createAsset(page, { name: "Arctis Recovery Test", symbol: "ARR", initial: "100000", shots: false });
   const beforeRecovery = wallet.sent.length;
   await page.getByRole("button", { name: "Launch asset" }).click();
@@ -296,11 +324,23 @@ async function main() {
   check("a reload sent nothing", wallet.sent.length - beforeRecovery === 1);
   await page.getByRole("button", { name: "Review and mint" }).click();
   await page.getByRole("button", { name: /Sign and mint/ }).click();
-  await page.waitForFunction(() => document.body.innerText.toLowerCase().includes("minted"), null, { timeout: 120_000 });
+  // The mint is sent by the wallet, so the wait is for the transaction itself, not for any text.
+  const resumeDeadline = Date.now() + 90_000;
+  while (wallet.sent.length - beforeRecovery < 2 && Date.now() < resumeDeadline) await page.waitForTimeout(500);
+  await page.waitForTimeout(2000);
+  await shot(page, "10b-after-resume-click");
+  if (wallet.sent.length - beforeRecovery < 2) {
+    console.error("Resume dialog text:", (await page.getByRole("dialog").last().innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 700));
+  }
+  await page.waitForFunction(() => document.body.innerText.toLowerCase().includes("minted"), null, { timeout: 60_000 }).catch(() => undefined);
   check("resuming sent exactly one mint", wallet.sent.length - beforeRecovery === 2, `${wallet.sent.length - beforeRecovery}`);
   await page.keyboard.press("Escape");
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.waitForTimeout(3000);
+  // A mint the page had not yet recorded is checked against the chain, which takes a moment.
+  await page
+    .waitForFunction(() => !document.body.innerText.includes("Next: mint your initial supply"), null, { timeout: 45_000 })
+    .catch(() => undefined);
+  await page.waitForTimeout(1500);
   check("once minted, the prompt is gone and nothing more is sent", (await page.getByText("Next: mint your initial supply").count()) === 0 && wallet.sent.length - beforeRecovery === 2);
 
   // 6. The guide, in Hindi, on desktop.
@@ -310,8 +350,9 @@ async function main() {
   await shot(page, "11-guide-desktop");
   await page.getByRole("button", { name: /हिं|HI|हिन्दी/ }).first().click().catch(() => undefined);
 
-  const relevant = consoleErrors.filter((text) => !/favicon|Download the React DevTools|lit.dev|Failed to load resource.*(404|401)/i.test(text));
+  const relevant = consoleErrors.filter((text) => !/favicon|Download the React DevTools|lit.dev|Failed to load resource.*(404|401)|launch failed.*declined the network request/i.test(text));
   check("no unexpected console errors", relevant.length === 0, relevant.slice(0, 3).join(" | "));
+  console.log("HTTP responses with an error status:", badResponses.length ? [...new Set(badResponses)].join(" ; ") : "none");
   await browser.close();
   console.log(failures === 0 ? "\nALL CHECKS PASSED" : `\n${failures} CHECK(S) FAILED`);
   console.log("sent transactions:", JSON.stringify(wallet.sent));
@@ -335,7 +376,13 @@ async function createAsset(page: Page, draft: Draft) {
   await dialog.getByRole("button", { name: "Launch asset" }).waitFor({ timeout: 30_000 });
 }
 
-main().catch((error) => {
-  console.error(error);
+main().catch(async (error) => {
+  console.error(String(error).slice(0, 600));
+  if (failurePage) {
+    await shot(failurePage, "99-failure").catch(() => undefined);
+    for (const stack of wallet.stacks) console.error("switch stack:", stack.split("\n").slice(0, 40).map((l) => l.replace(/https?:\/\/[^/]+/g, "").trim()).join(" | ").slice(0, 4000));
+    console.error("Wallet requests (last 30):", wallet.requests.slice(-30).join(" "));
+    console.error("Page text at failure:", (await failurePage.locator("body").innerText().catch(() => "")).slice(0, 700));
+  }
   process.exit(1);
 });

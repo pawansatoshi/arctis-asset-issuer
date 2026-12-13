@@ -53,3 +53,7 @@ The upstream remote stays as `upstream`. `LICENSE` and `NOTICE` are part of the 
 ## Local development
 
 `docs/DELIVERY.md` lists the local setup. `scripts/e2e-security.ts` replays the recorded round trip against any running app and Supabase (local or throwaway), and prints PASS or FAIL for each security check.
+
+## Wallet picker configuration
+
+Set `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` in Vercel (Production and Preview) to the Reown project ID, and allow each origin you use (the production domain, and any preview domain you want wallets to accept) in the Reown dashboard. The ID is public by design. Check what a deployment is running with `GET /api/version`, which reports the commit and the configured project ID.

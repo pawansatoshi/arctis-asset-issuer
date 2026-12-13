@@ -19,13 +19,14 @@
 "use client";
 
 import { Coins } from "iconoir-react";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAddressEqual } from "viem";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { isSetupComplete } from "@/lib/assets";
 import { formatTokenAmount, shortenHex } from "@/lib/format";
 import { clearIntent, intentFrom, readStoredIntent, subscribeToIntents, type MintIntent } from "@/lib/initial-mint";
+import { useAssetStore } from "./asset-store";
 import { useI18n } from "./i18n";
 import { fill } from "./i18n-labels";
 import { MintDialog } from "./mint-dialog";
@@ -65,6 +66,19 @@ export function InitialMintStep({ assetId, autoOpen = false }: InitialMintStepPr
   useEffect(() => {
     if (intent && done) clearIntent(assetId);
   }, [intent, done, assetId]);
+
+  // A mint that was sent but never recorded as finished (the page closed, or the wallet app took
+  // over) is checked once against the chain by the issuer, who alone can save how it ended. This
+  // only reads the receipt: it never sends another transaction.
+  const { finishMint } = useAssetStore();
+  const pendingMint = mints?.find((mint) => mint.state === "pending");
+  const reconciled = useRef<string | null>(null);
+  const isIssuerNow = Boolean(record && address && isAddressEqual(address, record.asset.issuer));
+  useEffect(() => {
+    if (!pendingMint || !isIssuerNow || reconciled.current === pendingMint.id) return;
+    reconciled.current = pendingMint.id;
+    finishMint(pendingMint);
+  }, [pendingMint, isIssuerNow, finishMint]);
 
   if (!record || !address) return null;
   const { asset } = record;

@@ -24,7 +24,7 @@ import { Wallet, WarningTriangle } from "iconoir-react";
 import { useState } from "react";
 import { useBalance, useConfig, useConnection } from "wagmi";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogBody,
@@ -220,16 +220,22 @@ function PanelBody({ status, onClose }: { status: ReturnType<typeof useWallet>["
         {leaving.error && <ErrorAlert error={leaving.error} />}
       </DialogBody>
       <DialogFooter className="flex-wrap">
-        <Button variant="outline" size="sm" render={<a href={(current ?? ARC_TESTNET).faucetUrl} target="_blank" rel="noreferrer" />}>
+        <a
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          href={(current ?? ARC_TESTNET).faucetUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
           {t("panel.faucet")}
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          render={<a href={addressUrl(current ?? ARC_TESTNET, connectedAddress)} target="_blank" rel="noreferrer" />}
+        </a>
+        <a
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          href={addressUrl(current ?? ARC_TESTNET, connectedAddress)}
+          target="_blank"
+          rel="noreferrer"
         >
           {t("panel.explorer")}
-        </Button>
+        </a>
         <Button
           variant="outline"
           size="sm"

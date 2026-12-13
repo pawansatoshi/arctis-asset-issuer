@@ -21,7 +21,6 @@
 import { useAppKit } from "@reown/appkit/react";
 import { useMutation, type UseMutationResult } from "@tanstack/react-query";
 import { Wallet } from "iconoir-react";
-import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -46,55 +45,51 @@ type StepProps = { walletAction: UseMutationResult<void, Error, WalletAction> };
 type ConnectWalletButtonProps = Omit<React.ComponentProps<typeof Button>, "onClick">;
 
 // Opens the wallet picker (Reown AppKit: browser extensions found over EIP-6963, WalletConnect QR
-// codes and mobile wallet links), then asks to sign in with the connected wallet. Reads "Sign in"
-// when a wallet is connected but not signed in.
+// codes and mobile wallet links). Reads "Sign in" when a wallet is connected but not signed in. The
+// sign-in dialog itself is <SignInPrompt />, mounted once, so it opens after a wallet connects even
+// when this button has been replaced by the wallet panel in the meantime.
 export function ConnectWalletButton(props: ConnectWalletButtonProps) {
-  const { status, signIn, disconnect } = useWallet();
+  const { status, setSignInPromptOpen, expectConnection } = useWallet();
   const { t } = useI18n();
   const { open: openPicker } = useAppKit();
-  const [open, setOpen] = useState(false);
-  // Set when this button opened the picker, so a wallet that connects next goes straight to signing.
-  const waitingForConnection = useRef(false);
-  const walletAction = useMutation({
-    mutationFn: (action: WalletAction) => (action.kind === "sign-in" ? signIn() : disconnect()),
-    onSuccess: () => setOpen(false),
-  });
-
-  useEffect(() => {
-    if (status === "signed-out" && waitingForConnection.current) {
-      waitingForConnection.current = false;
-      walletAction.reset();
-      setOpen(true);
-    }
-    if (status === "signed-in") waitingForConnection.current = false;
-    // walletAction.reset is stable enough for this one-way trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [status]);
 
   return (
-    <>
-      <Button
-        {...props}
-        disabled={status === "loading"}
-        onClick={() => {
-          walletAction.reset();
-          if (status === "signed-out") {
-            setOpen(true);
-            return;
-          }
-          waitingForConnection.current = true;
-          void openPicker({ view: "Connect" });
-        }}
-      >
-        {status === "loading" ? <Spinner data-icon="inline-start" /> : <Wallet data-icon="inline-start" />}
-        {status === "signed-out" ? t("wallet.signIn") : t("wallet.connect")}
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent>
-          <SignInStep walletAction={walletAction} />
-        </DialogContent>
-      </Dialog>
-    </>
+    <Button
+      {...props}
+      disabled={status === "loading"}
+      onClick={() => {
+        if (status === "signed-out") {
+          setSignInPromptOpen(true);
+          return;
+        }
+        expectConnection();
+        void openPicker({ view: "Connect" });
+      }}
+    >
+      {status === "loading" ? <Spinner data-icon="inline-start" /> : <Wallet data-icon="inline-start" />}
+      {status === "signed-out" ? t("wallet.signIn") : t("wallet.connect")}
+    </Button>
+  );
+}
+
+export function SignInPrompt() {
+  const { signInPromptOpen, setSignInPromptOpen, signIn, disconnect } = useWallet();
+  const walletAction = useMutation({
+    mutationFn: (action: WalletAction) => (action.kind === "sign-in" ? signIn() : disconnect()),
+    onSuccess: () => setSignInPromptOpen(false),
+  });
+  return (
+    <Dialog
+      open={signInPromptOpen}
+      onOpenChange={(open) => {
+        if (open) walletAction.reset();
+        setSignInPromptOpen(open);
+      }}
+    >
+      <DialogContent>
+        <SignInStep walletAction={walletAction} />
+      </DialogContent>
+    </Dialog>
   );
 }
 

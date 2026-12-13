@@ -13,7 +13,7 @@ Powered by Arc and Circle CCTP. Source: [pawansatoshi/arctis-asset-issuer](https
 - App: https://arctis-asset-issuer.vercel.app (Vercel Hobby, Next.js with server routes)
 - Source: https://github.com/pawansatoshi/arctis-asset-issuer
 - Backend: Supabase free tier. The 12 migrations are applied, Sign in with Ethereum is enabled, the `asset-images` bucket exists, and row level security is on for every table.
-- Deployments are uploaded with the Vercel CLI and are not yet connected to GitHub pushes. Connect the repository in the Vercel dashboard (Project, Settings, Git) to deploy on every push.
+- Deployments: the Vercel project is connected to this repository, so a push to `main` deploys. `GET /api/version` on the live site reports the commit that is serving, so a deployment can be checked against the commit that was pushed.
 
 It runs on Arc Testnet and Ethereum Sepolia only. Do not send real funds.
 
@@ -22,7 +22,12 @@ It runs on Arc Testnet and Ethereum Sepolia only. Do not send real funds.
 - Arctis branding, palette and logo, with light and dark themes.
 - English and Hindi interface, including the create, mint and transfer dialogs. Error text that comes from the CCTP libraries or wallets stays in English.
 - A network map page with all seven networks. Only Arc Testnet and Ethereum Sepolia are marked verified. The other five are marked experimental until tested onchain.
-- Android help: if no wallet is injected, the connect dialog offers an "Open in MetaMask app" link. See the [mobile guide](docs/MOBILE_GUIDE.md).
+- A wallet picker built on Reown AppKit (free tier): browser extensions found over EIP-6963 appear on their own and once, plus MetaMask, Trust Wallet, Rabby, Rainbow and Coinbase through WalletConnect QR codes and mobile deep links. Social and email sign-in, Reown embedded accounts, on-ramp, swaps, deposits and other paid features are switched off. Sign-in stays Sign in with Ethereum against Supabase.
+- A wallet panel: wallet name and icon, address, current network and a selector for the seven networks, gas balance, faucet and explorer links, a wrong-network warning with a one-press switch to Arc, sign-in status, change wallet and disconnect.
+- Network handling: Arc Testnet is requested on connection, before a launch, before a mint, and each transfer or delivery asks for its own chain. The wallet is asked to switch (and to add the network when it does not know it), then asked which chain it is really on, and nothing is signed if the two differ. A declined or unsupported request stops the action with a clear message.
+- An optional initial mint in the launch wizard, with exact whole-token and decimal handling, presets (1,000, 100,000, 1,000,000, 10,000,000, 1,000,000,000), and a review of starting supply (zero), the intended mint, supply after it, and the separate deployment and mint fees. Deployment and mint are two transactions with two wallet confirmations. The choice survives a reload, and only the mint is resumed. No maximum supply is set by the app or the contract, and the CCTP rate limit (1,000,000 tokens per transfer by default) is shown as a transfer limit, not a mint limit.
+- A How to use guide at `/guide`, in English and Hindi, for phone and desktop. See also the [mobile guide](docs/MOBILE_GUIDE.md).
+- Launch diagnostics: a failed launch names the stage that failed (reading the chain, switching network, uploading the logo, saving the asset), switches the wallet to Arc before anything is saved, and copies a picked logo into memory so a wallet-app handoff cannot invalidate it.
 - Server-side verification of every recorded transaction hash, with deliveries matched to the exact burn or deployment that produced them, replay protection and persistent rate limits. See [Security model](#security-model).
 - A CI workflow (`.github/workflows/ci.yml`) running a secret scan, lint, type check, unit tests and a production build.
 
@@ -55,7 +60,7 @@ The app deploys no contracts of its own. All token logic is Circle's CrossChainT
 - **Replay and duplicates.** The database allows one delivery per origin transaction and one record per message nonce, and every hash column is unique.
 - **Rate limits.** 60 requests a minute per client address and 30 per wallet, counted in Postgres so the limit holds across serverless instances. If the counter fails the route refuses.
 - **Secrets.** The service key is read only by the server route. The browser has the publishable key. `.env*` files are gitignored, and CI scans the history with gitleaks.
-- **Known limits.** Email sign-up is still enabled on the hosted Supabase project (it was on before Arctis). Arctis only uses wallet sign-in, and email users cannot write anything because the database ties every write to a wallet address, but you may turn email sign-up off in Authentication, Providers. A holder count above 100 still breaks the supply display (upstream). Real-world asset details are demonstration data. Rate limits key on `x-forwarded-for`, which Vercel sets.
+- **Known limits.** `npm audit` reports advisories in transitive dependencies of Next.js, viem and Reown AppKit (zod, ws, cross-spawn and others). They have not been assessed one by one for reachability and are not fixed here. Email sign-up is still enabled on the hosted Supabase project (it was on before Arctis). Arctis only uses wallet sign-in, and email users cannot write anything because the database ties every write to a wallet address, but you may turn email sign-up off in Authentication, Providers. A holder count above 100 still breaks the supply display (upstream). Real-world asset details are demonstration data. Rate limits key on `x-forwarded-for`, which Vercel sets.
 
 ## Verified testnet run
 
@@ -74,9 +79,23 @@ A disposable test wallet (`0x2cD8014c6BF6a8acF7f63626B12FC0F632399FfC`, testnet 
 
 These ran with a local key in place of a browser wallet and in-memory records. They prove the chain logic, not the browser UI.
 
+## Wallet compatibility
+
+What has been checked, and what has not.
+
+| Wallet or path | Status |
+| --- | --- |
+| Browser extension announcing itself over EIP-6963 (a scripted test wallet in headless Chromium on a 412 px phone viewport) | Verified by automated test: found once, connect, add and switch to Arc, sign in, deploy, mint |
+| MetaMask, Trust Wallet, Rabby, Rainbow, Coinbase through the Reown picker | Listed from Reown's registry with this project's ID. The connection itself is not yet tested with the real apps |
+| Android with Brave or MetaMask | Not yet tested on a physical device. Manual steps are in the [mobile guide](docs/MOBILE_GUIDE.md) |
+| iOS, Windows, macOS, Linux, Firefox, Edge | Intended to work wherever the wallet app or extension does. Not tested here |
+
+Arc Testnet and Ethereum Sepolia are verified onchain. Avalanche Fuji, OP Sepolia, Arbitrum Sepolia, Base Sepolia and Polygon Amoy stay marked experimental until a real deployment and transfer succeeds on each.
+
 ## Test results
 
-- Unit tests: 410 pass (the 391 from upstream plus 19 for verification, delivery matching and rate limiting). Lint, type check and the production build pass.
+- Unit tests: 432 pass (the 391 from upstream plus regression tests for verification, delivery matching, rate limiting, launch stages, network switching and initial mint amounts). Lint, type check and the production build pass.
+- `scripts/e2e-browser.ts` drives the production build in headless Chromium on a phone-sized screen with a scripted wallet backed by a throwaway key, against local Supabase and Arc Testnet. 31 checks pass: a single wallet entry in the picker, adding then switching to Arc with the right parameters, the wallet panel, a wrong-network warning and one-press fix, a declined switch that sends nothing, a launch from Sepolia that deploys once on Arc, a separately confirmed mint, and a reload between deploy and mint that sends nothing and resumes exactly one mint. It is not a physical Android or desktop wallet.
 - `scripts/e2e-security.ts` replays the run above against the verification route and the database: 43 checks covering sign-in, wrong-wallet and wrong-chain attempts, mismatched deliveries, replay, RLS and rate limits. All 43 pass on local Supabase and, run against the deployed site (https://arctis-asset-issuer.vercel.app with the hosted Supabase project, signing in with a throwaway wallet on the deployed domain), all 43 pass again. Its test rows were deleted afterwards. The deployed bundle was also scanned: neither the Supabase secret key nor the service role key appears in any client script.
 - On Vercel the host sets `x-forwarded-for` itself, so a caller cannot dodge the rate limit by changing that header.
 - Live testnet: `npm run test:testnet` (needs a funded throwaway `DEV_PRIVATE_KEY`).
@@ -91,6 +110,7 @@ Environment variables used by the code:
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL` | Public | Supabase project URL |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Public | Supabase publishable key |
+| `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | Public | Reown project ID for the wallet picker. A public identifier, protected by the project's allowed domains. Dedicated to this app: `1aa3ce948a17b0ee4d6d570bb17f3495` |
 | `SUPABASE_SECRET_KEY` | Server only | Used by the verification route. Never prefix with `NEXT_PUBLIC_` |
 | `SUPABASE_URL` | Server, optional | Absolute URL when the public one is a relative proxy path |
 | `NEXT_PUBLIC_RPC_<CHAIN>` | Public, optional | RPC overrides |

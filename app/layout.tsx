@@ -23,6 +23,7 @@ import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./app-sidebar";
 import { AssetStoreProvider } from "./asset-store";
+import { SignInPrompt } from "./connect-wallet";
 import { I18nProvider } from "./i18n";
 import { SiteFooter, TestnetBanner } from "./site-footer";
 import { APP_NAME, DARK_THEME } from "./constants";
@@ -83,6 +84,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                     <SidebarInset>
                       <SiteHeader />
                       <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-8">
+                        <SignInPrompt />
                         <TestnetBanner />
                         <UnsavedMintAlert />
                         {children}

@@ -50,6 +50,12 @@ type WalletContextValue = {
   connectedAddress: Address | null;
   signIn: () => Promise<void>;
   disconnect: () => Promise<void>;
+  // The sign-in dialog is shared, so it opens the same way from the header, a page or the wallet
+  // panel, and still opens after the button that started the connection has been replaced.
+  signInPromptOpen: boolean;
+  setSignInPromptOpen: (open: boolean) => void;
+  // Called when the wallet picker is opened: the dialog opens once a wallet has connected.
+  expectConnection: () => void;
 };
 
 const WalletContext = createContext<WalletContextValue | null>(null);
@@ -137,26 +143,40 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   // wrong-network warning, and every transaction asks again before it signs.
   const askedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (connection.status !== "connected") {
-      askedFor.current = null;
-      return;
-    }
+    // Only a real disconnect starts a new connection. A wallet that is reconnecting, or briefly
+    // reports another status while the network changes, must not be asked for Arc a second time,
+    // or it would undo a network the person just chose.
+    if (connection.status === "disconnected") askedFor.current = null;
+    if (connection.status !== "connected") return;
     const key = `${connection.connector.uid}:${connection.address}`;
-    if (askedFor.current === key || connection.chainId === ARC_TESTNET.network.id) return;
+    // The first look at a connection settles it, whichever network it is on. A wallet that is
+    // already on Arc is never asked again, so a network the person picks later is left alone.
+    if (askedFor.current === key) return;
     askedFor.current = key;
+    if (connection.chainId === ARC_TESTNET.network.id) return;
     void switchNetwork({ chainId: ARC_TESTNET.network.id }).catch(() => undefined);
     // switchNetwork changes identity every render and must not retrigger this.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connection.status, connection.address, connection.chainId]);
 
   const status = statusOf();
+  // Asked for by a click on a sign-in button, or by opening the wallet picker. The dialog is only
+  // ever up while a wallet is connected and not yet signed in, so nothing needs resetting when
+  // the wallet disconnects or sign-in succeeds.
+  const [promptWanted, setPromptWanted] = useState(false);
+  const signInPromptOpen = promptWanted && status === "signed-out";
+
   const value: WalletContextValue = {
     status,
+    signInPromptOpen,
+    setSignInPromptOpen: setPromptWanted,
+    expectConnection: () => setPromptWanted(true),
     address: status === "signed-in" ? (connection.address ?? null) : null,
     connectedAddress: connection.address ?? null,
     signIn: async () => {
       if (connection.status !== "connected") throw new Error("Connect a wallet first.");
       await signInAs(connection.address, connection.chainId);
+      setPromptWanted(false);
     },
     disconnect: async () => {
       const { error } = await supabase.auth.signOut();

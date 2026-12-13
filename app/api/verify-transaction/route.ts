@@ -81,13 +81,17 @@ function chainClient(chain: Chain) {
 }
 
 // Reads the transaction and its receipt, waiting briefly for a just-sent one to reach the node.
-async function observe(chain: Chain, hash: Hash): Promise<ObservedTransaction | null> {
+// A delivery has to have landed, so for those the receipt is waited for as well: public RPC nodes
+// sit behind load balancers, and one that has not yet seen the block answers "not found" for a
+// receipt another node already has.
+async function observe(chain: Chain, hash: Hash, needReceipt = false): Promise<ObservedTransaction | null> {
   const client = chainClient(chain);
+  let last: ObservedTransaction | null = null;
   for (let attempt = 0; attempt < LOOKUP_ATTEMPTS; attempt += 1) {
     try {
       const transaction = await client.getTransaction({ hash });
       const receipt = await client.getTransactionReceipt({ hash }).catch(() => null);
-      return {
+      last = {
         chainId: transaction.chainId,
         from: transaction.from,
         to: transaction.to,
@@ -97,11 +101,13 @@ async function observe(chain: Chain, hash: Hash): Promise<ObservedTransaction | 
           logs: receipt.logs.map((log) => ({ address: log.address, topics: log.topics })),
         },
       };
+      if (last.receipt || !needReceipt) return last;
     } catch {
-      await sleep(LOOKUP_DELAY_MS);
+      // Not found yet: try again below.
     }
+    await sleep(LOOKUP_DELAY_MS);
   }
-  return null;
+  return last;
 }
 
 async function nodeServes(chain: Chain) {
@@ -212,7 +218,7 @@ export async function POST(request: Request) {
       destinationDomain: messageDestinationDomain(found.message),
     };
 
-    const observed = await observe(chain, hash);
+    const observed = await observe(chain, hash, true);
     if (!observed) return json({ error: "The transaction was not found on that chain." }, 404);
     const failure = refuse(
       checkDelivery(observed, {
